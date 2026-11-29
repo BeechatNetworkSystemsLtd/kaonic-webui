@@ -38,9 +38,9 @@ export function Page({ title, description, actions, fill, bare, children }: Page
 }
 
 /** A responsive grid for panels: as many equal columns as fit. */
-export function PanelGrid({ children, min = 280 }: { children: ReactNode; min?: number }) {
+export function PanelGrid({ children, min = 280, stretch }: { children: ReactNode; min?: number; stretch?: boolean }) {
   return (
-    <div className={styles.grid} style={{ gridTemplateColumns: `repeat(auto-fit, minmax(min(${min}px, 100%), 1fr))` }}>
+    <div className={styles.grid} style={{ gridTemplateColumns: `repeat(auto-fit, minmax(min(${min}px, 100%), 1fr))`, alignItems: stretch ? 'stretch' : undefined }}>
       {children}
     </div>
   );

@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { Download } from 'lucide-react';
 import { errorMessage } from '@/api';
-import { useAuthState, useDevice, useDownloadLogs, useDownloadTelemetry, useEventLog, useFactoryReset, useMetrics, useReboot, useSetTelemetry, useSystemReport, useTelemetry } from '@/data/queries';
+import { useAuthState, useDevice, useDownloadLogs, useDownloadTelemetry, useEventLog, useFactoryReset, useMetrics, useRadioStats, useReboot, useSetTelemetry, useSystemReport, useTelemetry } from '@/data/queries';
 import { fileStamp, saveFile } from '@/lib/download';
-import { formatBytes, formatDuration, formatMegabytes } from '@/lib/format';
+import { BAND_NAMES } from '@/features/radio/bands';
+import { formatBytes, formatCount, formatDuration, formatMegabytes } from '@/lib/format';
 import { Page, PanelGrid } from '@/shell/Page';
 import { Button, Dialog, Field, Input, KeyValues, LoadError, Meter, Notice, Panel, Skeleton } from '@/ui';
 import { SoftwarePanel } from './SoftwarePanel';
@@ -16,7 +17,7 @@ export default function SystemPage() {
   const admin = useAuthState().data?.role === 'admin';
   return (
     <Page title="System" description="Device details, software and maintenance.">
-      <PanelGrid min={340}>
+      <PanelGrid min={340} stretch>
         <DevicePanel admin={admin} />
         <HealthPanel />
       </PanelGrid>
@@ -54,6 +55,8 @@ function DevicePanel({ admin }: { admin: boolean }) {
 
 function HealthPanel() {
   const metrics = useMetrics();
+  // The mesh radio: the first band that carries anything.
+  const radio = useRadioStats().data?.find((band) => band.rxFrames + band.txFrames > 0);
   return (
     <Panel title="Device health">
       {metrics.isPending ? <Skeleton /> : metrics.isError ? <LoadError error={metrics.error} onRetry={() => void metrics.refetch()} /> : (
@@ -69,6 +72,18 @@ function HealthPanel() {
             value={1 - metrics.data.fsFreeMb / metrics.data.fsTotalMb}
             text={`${formatMegabytes(metrics.data.fsFreeMb)} free of ${formatMegabytes(metrics.data.fsTotalMb)}`}
           />
+          {radio ? (
+            <KeyValues
+              rows={[
+                ['Radio', BAND_NAMES[radio.band]],
+                ['Packets', <span className="num">{`↓ ${formatCount(radio.rxPackets)}  ↑ ${formatCount(radio.txPackets)}`}</span>],
+                ['Signal (RSSI)', <span className="num">{radio.lastRssi !== null ? `${radio.lastRssi} dBm` : '–'}</span>],
+                ['Noise floor', <span className="num">{radio.noiseDbm !== null ? `${radio.noiseDbm} dBm` : '–'}</span>],
+                ['Frames not decoded', <span className="num">{radio.rxFrames > 0 ? `${((radio.rxDecodeErrors / radio.rxFrames) * 100).toFixed(1)} %` : '–'}</span>],
+                ['Airtime', <span className="num">{`↓ ${radio.airtime.rxPct.toFixed(1)} %  ↑ ${radio.airtime.txPct.toFixed(1)} %`}</span>],
+              ]}
+            />
+          ) : null}
         </div>
       )}
     </Panel>
