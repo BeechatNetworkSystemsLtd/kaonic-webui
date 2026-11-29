@@ -77,3 +77,66 @@
 .meshRadio .hint {
   flex: 1 1 320px;
 }
+
+/* The progress of a change on every node. */
+.steps {
+  display: flex;
+  gap: var(--s2);
+  margin: 0 0 var(--s3);
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  flex: 1;
+  padding-top: var(--s2);
+  border-top: 3px solid var(--line);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.steps li[data-state='done'] {
+  border-color: var(--ok);
+  color: var(--text);
+}
+
+.steps li[data-state='now'] {
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.switchStatus {
+  margin: 0 0 var(--s3);
+}
+
+.switchStatus[data-outcome='reverted'],
+.switchStatus[data-outcome='cancelled'] {
+  color: var(--warn);
+}
+
+.switchNodes {
+  display: grid;
+  gap: var(--s2);
+  max-height: 240px;
+  margin: 0 0 var(--s3);
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.switchNodes li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+
+/* The apply buttons, on the right under the band's settings. */
+.applyRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s3);
+  padding-top: var(--s2);
+}

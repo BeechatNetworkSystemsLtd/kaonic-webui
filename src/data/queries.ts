@@ -352,7 +352,9 @@ export function useWifiScan() {
 
 /* ── radio ── */
 
-export const useRadioBands = () => useQuery({ queryKey: keys.radio, queryFn: api.radio.bands });
+// Faster while a change of the mesh band runs, so its progress shows as it happens.
+export const useRadioBands = () =>
+  useQuery({ queryKey: keys.radio, queryFn: api.radio.bands, refetchInterval: (query) => (query.state.data?.some((band) => band.pendingSwitch) ? 1000 : false) });
 
 export function useUpdateRadioBand() {
   const client = useQueryClient();
@@ -407,6 +409,14 @@ export function useSetMeshRadio() {
 }
 
 /** The mesh band on every node at once; the bands are read again so the pending switch shows. */
+export function useCancelRadioSwitch() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: BandId) => api.radio.cancelSwitch(id),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.radio }),
+  });
+}
+
 export function useUpdateRadioBandEverywhere() {
   const client = useQueryClient();
   return useMutation({

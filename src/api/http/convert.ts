@@ -1,5 +1,8 @@
+import { hubNow } from '@/lib/hubClock';
 import type {
   AdminSecret,
+  PendingSwitch,
+  SwitchNodes,
   AuthState,
   Battery,
   Device,
@@ -51,6 +54,7 @@ import type {
 } from '../types';
 import type { PttAudioMessage } from '../client';
 import type {
+  WireSwitchNodes,
   WireAuthState,
   WireBattery,
   WireDevice,
@@ -276,6 +280,25 @@ export const fromRadioConfig = (config: RadioConfig): WireRadioConfig => ({
   ...(config.frontend ? { frontend: { agc_map: config.frontend.agcMap, agc_target: config.frontend.agcTarget, lna_bypass: config.frontend.lnaBypass } } : {}),
 });
 
+const toSwitchNodes = (wire: WireSwitchNodes): SwitchNodes => ({
+  targets: wire.targets,
+  accepted: wire.accepted,
+  refused: wire.refused,
+  missing: wire.missing,
+  confirmed: wire.confirmed,
+  olderHubs: wire.older_hubs,
+});
+
+const toPendingSwitch = (wire: NonNullable<WireRadioBand['pending_switch']>): PendingSwitch => ({
+  // The hub's clock can be far off: count from its countdown when it gives one.
+  at: wire.switch_in_ms != null ? Date.now() + wire.switch_in_ms : wire.at_ts_ms - (hubNow() - Date.now()),
+  switched: wire.switched,
+  config: toRadioConfig(wire.config),
+  ...(wire.change_id ? { changeId: wire.change_id } : {}),
+  ...(wire.stage ? { stage: wire.stage } : {}),
+  ...(wire.nodes ? { nodes: toSwitchNodes(wire.nodes) } : {}),
+});
+
 export const toBand = (wire: WireRadioBand): RadioBand => ({
   id: wire.id,
   module: wire.module,
@@ -289,8 +312,13 @@ export const toBand = (wire: WireRadioBand): RadioBand => ({
   ...(wire.state !== undefined ? { state: wire.state } : {}),
   ...(wire.ranges_hz ? { rangesHz: wire.ranges_hz } : {}),
   ...(wire.capabilities ? { capabilities: wire.capabilities as RadioCapability[] } : {}),
-  ...(wire.pending_switch !== undefined
-    ? { pendingSwitch: wire.pending_switch ? { at: wire.pending_switch.at_ts_ms, switched: wire.pending_switch.switched, config: toRadioConfig(wire.pending_switch.config) } : null }
+  ...(wire.pending_switch !== undefined ? { pendingSwitch: wire.pending_switch ? toPendingSwitch(wire.pending_switch) : null } : {}),
+  ...(wire.last_switch !== undefined
+    ? {
+        lastSwitch: wire.last_switch
+          ? { changeId: wire.last_switch.change_id, outcome: wire.last_switch.outcome, summary: wire.last_switch.summary, config: toRadioConfig(wire.last_switch.config), nodes: toSwitchNodes(wire.last_switch.nodes) }
+          : null,
+      }
     : {}),
   ...(wire.min_mhz !== undefined || wire.max_mhz !== undefined
     ? { boardRangeMhz: wire.min_mhz != null && wire.max_mhz != null ? ([wire.min_mhz, wire.max_mhz] as [number, number]) : null }
@@ -529,6 +557,7 @@ export const toPeer = (wire: WirePeer): Peer => ({
   rssi: wire.rssi,
   rttMs: wire.link.rtt_ms,
   tunnelIp: wire.tunnel_ip,
+  ...(wire.last_radio ? { lastRadio: { config: toRadioConfig(wire.last_radio.config), source: wire.last_radio.source, changeId: wire.last_radio.change_id, ts: wire.last_radio.ts_ms } } : {}),
   trust: {
     network: wire.trust.network,
     isAdmin: wire.trust.is_admin,
@@ -544,6 +573,9 @@ export const toNodeDetails = (wire: WireRemoteDevice): NodeDetails => ({
   codename: wire.codename ?? '',
   version: wire.version,
   osVersion: wire.os_version ?? '',
+  imageVersion: wire.image_version ?? null,
+  serial: wire.serial ?? '',
+  model: wire.model ?? '',
   uptimeSecs: wire.uptime_secs,
   battery: toBattery(wire.battery),
   bands: wire.bands.map(toBand),

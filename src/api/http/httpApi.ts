@@ -465,10 +465,16 @@ export function createHttpApi(options: HttpApiOptions = {}): HubApi {
       bands: async () => (await get<WireRadioBand[]>('/radio/bands')).map(toBand),
       updateBand: async (id, config) => toBand(await write<WireRadioBand>('PUT', path`/radio/bands/${id}`, fromRadioConfig(config))),
       updateBandEverywhere: async (id, config, now = false) => {
-        const result = await write<{ switch_at_ts_ms: number; nodes: number }>('PUT', `${path`/radio/bands/${id}`}?scope=network${now ? '&now=true' : ''}`, fromRadioConfig(config));
-        // The hub's clock can be far off (no battery clock): the moment is given in this browser's time.
-        return { switchAt: result.switch_at_ts_ms - (hubNow() - Date.now()), nodes: result.nodes };
+        const result = await write<{ switch_at_ts_ms: number; switch_in_ms?: number; nodes: number; change_id?: string }>(
+          'PUT',
+          `${path`/radio/bands/${id}`}?scope=network${now ? '&now=true' : ''}`,
+          fromRadioConfig(config),
+        );
+        // The hub's clock can be far off: count from its countdown when it gives one.
+        const switchAt = result.switch_in_ms != null ? Date.now() + result.switch_in_ms : result.switch_at_ts_ms - (hubNow() - Date.now());
+        return { switchAt, nodes: result.nodes, changeId: result.change_id ?? null };
       },
+      cancelSwitch: async (id) => toBand(await write<WireRadioBand>('DELETE', path`/radio/bands/${id}/switch`)),
       setBandFilter: async (id, filter) => toBand(await write<WireRadioBand>('PUT', path`/radio/bands/${id}/filter`, { filter })),
       startTest: async (id, request) => {
         const test = toRadioTest(await write<WireRadioTest>('POST', path`/radio/bands/${id}/test`, fromRadioTestRequest(request)));

@@ -154,6 +154,20 @@ export interface WireRadioConfig {
   frontend?: { agc_map: number; agc_target: number; lna_bypass: boolean };
 }
 
+export interface WireSwitchNode {
+  id: string;
+  codename: string | null;
+}
+
+export interface WireSwitchNodes {
+  targets: number;
+  accepted: WireSwitchNode[];
+  refused: WireSwitchNode[];
+  missing: WireSwitchNode[];
+  confirmed: WireSwitchNode[];
+  older_hubs: WireSwitchNode[];
+}
+
 export interface WireRadioBand {
   id: WireBandId;
   module: 0 | 1;
@@ -167,7 +181,16 @@ export interface WireRadioBand {
   state?: string | null;
   ranges_hz?: [number, number][];
   capabilities?: string[];
-  pending_switch?: { at_ts_ms: number; switched: boolean; config: WireRadioConfig } | null;
+  pending_switch?: {
+    at_ts_ms: number;
+    switch_in_ms?: number | null;
+    switched: boolean;
+    config: WireRadioConfig;
+    change_id?: string;
+    stage?: 'preparing' | 'scheduled' | 'confirming' | 'cancelling';
+    nodes?: WireSwitchNodes;
+  } | null;
+  last_switch?: { change_id: string; outcome: 'kept' | 'reverted' | 'cancelled'; summary: string; ended_ts_ms: number; config: WireRadioConfig; nodes: WireSwitchNodes } | null;
   test?: WireRadioTest | null;
   min_mhz?: number | null;
   max_mhz?: number | null;
@@ -383,6 +406,7 @@ export interface WirePeer {
   };
   link: { state: 'none' | 'pending' | 'active' | 'refused'; rtt_ms: number | null; detail: string | null };
   tunnel_ip: string | null;
+  last_radio?: { config: WireRadioConfig; source: 'confirmed' | 'stayed' | 'assumed' | 'reported'; change_id: string | null; ts_ms: number } | null;
 }
 
 export interface WireMeshPacket {
@@ -398,6 +422,9 @@ export interface WireRemoteDevice {
   codename?: string;
   version: string;
   os_version?: string;
+  image_version?: string | null;
+  serial?: string | null;
+  model?: string | null;
   uptime_secs: number;
   battery: WireBattery | null;
   bands: WireRadioBand[];

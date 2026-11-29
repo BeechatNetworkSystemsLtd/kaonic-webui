@@ -1460,16 +1460,38 @@ export function createMockApi(options: MockOptions = {}): HubApi {
         if (!band.usedBy.includes('mesh')) {
           throw new ApiError('validation_failed', 'Only the mesh band is changed on every node.', { scope: 'Set other bands per node.' });
         }
-        const delay = now ? 2_000 : 10_000;
+        const delay = now ? 3_000 : 10_000;
         const switchAt = Date.now() + delay;
-        band.pendingSwitch = { at: switchAt, switched: false, config };
-        // The mock switches on time and hears the other nodes straight away.
+        const changeId = Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, '0');
+        const nodes = peers.filter((peer) => peer.trust.network === 'ours').map((peer) => ({ id: peer.id, codename: peer.codename || null }));
+        const answers = { targets: nodes.length, accepted: [] as typeof nodes, refused: [] as typeof nodes, missing: [...nodes], confirmed: [] as typeof nodes, olderHubs: [] as typeof nodes };
+        const pending = { at: switchAt, switched: false, config, changeId, stage: 'preparing' as const, nodes: answers };
+        band.pendingSwitch = pending;
+        band.lastSwitch = null;
+        // The mock's nodes answer within a second, switch on time and confirm straight away.
+        setTimeout(() => {
+          answers.accepted = nodes;
+          answers.missing = [];
+          band.pendingSwitch = { ...pending, stage: 'scheduled', nodes: { ...answers } };
+        }, 800);
         setTimeout(() => {
           band.config = { ...band.config, ...config };
-          band.pendingSwitch = null;
+          band.pendingSwitch = { ...pending, stage: 'confirming', switched: true, nodes: { ...answers } };
           refreshFilter(band);
         }, delay);
-        return { switchAt, nodes: peers.filter((peer) => peer.trust.network === 'ours').length };
+        setTimeout(() => {
+          band.pendingSwitch = null;
+          band.lastSwitch = { changeId, outcome: 'kept', summary: `change ${changeId} kept`, config, nodes: { ...answers, confirmed: nodes } };
+        }, delay + 1_500);
+        return { switchAt, nodes: nodes.length, changeId };
+      }),
+      cancelSwitch: authed((id: BandId) => {
+        const band = bandById(id);
+        if (!band.pendingSwitch?.changeId) throw new ApiError('not_found', 'No change of this band is in progress on this device.');
+        const pending = band.pendingSwitch;
+        band.pendingSwitch = null;
+        band.lastSwitch = { changeId: pending.changeId!, outcome: 'cancelled', summary: `change ${pending.changeId} cancelled`, config: pending.config, nodes: pending.nodes! };
+        return band;
       }),
       startTest: authed((id, request) => {
         const band = bandById(id);
@@ -1585,6 +1607,9 @@ export function createMockApi(options: MockOptions = {}): HubApi {
           codename: peer.codename,
           version: peer.version,
           osVersion: 'Kaonic OS 1.4.0',
+          imageVersion: '0.3.2',
+          serial: '20263204-MOCK0000000000',
+          model: 'Kaonic 1S r30',
           uptimeSecs,
           battery,
           bands: bandsOf(id),

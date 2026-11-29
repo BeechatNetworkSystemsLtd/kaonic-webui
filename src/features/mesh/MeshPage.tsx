@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { X } from 'lucide-react';
+import { Volume2, X } from 'lucide-react';
 import type { NodeList, Peer } from '@/api';
 import { errorMessage } from '@/api';
 import { nodePagePath } from '@/app/pages';
-import { useDevice, useNetwork, usePeers, useSetNodeList } from '@/data/queries';
-import { LINK_TEXT, LIST_TEXT, NETWORK_TEXT } from '@/features/nodes/labels';
+import { useDevice, useNetwork, usePeers, usePtt, useSetNodeList } from '@/data/queries';
+import { LINK_TEXT, LIST_TEXT } from '@/features/nodes/labels';
+import { NetworkTrust } from '@/features/nodes/NetworkTrust';
 import { seenText, shortHash } from '@/lib/format';
 import { Button, KeyValues, LoadError, Notice, Skeleton, Status } from '@/ui';
 import { InternetSharingDialog } from './InternetSharing';
@@ -25,6 +26,7 @@ const waitsToJoin = (peer: Peer) => peer.online && peer.list === 'none' && peer.
  */
 export default function MeshPage() {
   const peers = usePeers();
+  const ptt = usePtt();
   const device = useDevice();
   const move = useSetNodeList();
   const [selected, setSelected] = useState<string | null>(null);
@@ -45,6 +47,8 @@ export default function MeshPage() {
   const whitelisted = peers.data.filter((peer) => peer.list === 'whitelist').length;
   const waiting = peers.data.filter(waitsToJoin);
   const close = () => setSelected(null);
+  const talker = ptt.data?.floor.state !== 'idle' ? (ptt.data?.floor.talker ?? null) : null;
+  const speaking = talker ? (talker.local ? SELF : talker.id) : null;
 
   return (
     <div className={styles.stage}>
@@ -53,6 +57,7 @@ export default function MeshPage() {
         selfIdentity={device.data?.identityHash ?? null}
         selfIsAdmin={device.data?.isAdmin ?? false}
         selected={selectedId}
+        speaking={speaking}
         onSelect={setSelected}
         popup={
           selectedId === SELF ? (
@@ -76,6 +81,13 @@ export default function MeshPage() {
         <p className={`${styles.count} num`}>
           {inRange === 1 ? '1 device in range' : `${inRange} devices in range`}, {whitelisted} whitelisted
         </p>
+        {talker ? (
+          <p className={styles.speaking} aria-live="polite">
+            <Volume2 aria-hidden />
+            <span>{talker.local ? 'This device' : talker.codename || shortHash(talker.id)}</span>
+            {talker.isAdmin ? <span className={styles.speakingAdmin}>admin</span> : null}
+          </p>
+        ) : null}
         {device.data?.isAdmin ? (
           <Button size="small" className={styles.sharing} onClick={() => setSharing(true)}>
             Internet sharing
@@ -132,7 +144,7 @@ function PeerDetails({ peer, peers, busy, error, act, onClose }: PeerDetailsProp
       <KeyValues
         rows={[
           ['Codename', <span className="mono">{peer.codename}</span>],
-          ['Network', NETWORK_TEXT[peer.trust.network]],
+          ['Network', <NetworkTrust network={peer.trust.network} />],
           ['List', LIST_TEXT[peer.list]],
           ['Link', peer.link.detail && peer.link.state !== 'active' ? `${LINK_TEXT[peer.link.state]}: ${peer.link.detail}` : LINK_TEXT[peer.link.state]],
           ['Signal (RSSI)', <span className="num">{peer.rssi !== null ? `${peer.rssi} dBm` : dash}</span>],

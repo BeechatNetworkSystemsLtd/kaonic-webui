@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { Minus, Plus, RotateCcw } from 'lucide-react';
+import { Minus, Plus, RotateCcw, Volume2 } from 'lucide-react';
 import type { Peer } from '@/api';
 import { shortHash } from '@/lib/format';
 import { useElementSize } from '@/lib/useElementSize';
@@ -20,6 +20,8 @@ interface MeshGraphProps {
   selfIsAdmin?: boolean;
   /** Id of the selected node (a peer id, or SELF), or null. */
   selected: string | null;
+  /** The node talking on push-to-talk now (a peer id, or SELF), or null. */
+  speaking?: string | null;
   onSelect: (id: string | null) => void;
   /** Details of the selected node. Shown in a popup that stays next to it as the map turns. */
   popup?: ReactNode;
@@ -105,7 +107,7 @@ const zoomedView = (base: View, zoom: number, from: Anchor, to: Anchor, size: Vi
  * Two fingers, or a drag with the right mouse button, move the map.
  * The map fills whatever box it is given.
  */
-export function MeshGraph({ peers, selfIdentity, selfIsAdmin = false, selected, onSelect, popup }: MeshGraphProps) {
+export function MeshGraph({ peers, selfIdentity, selfIsAdmin = false, selected, speaking = null, onSelect, popup }: MeshGraphProps) {
   const [ref, { width, height }] = useElementSize<HTMLDivElement>();
   const { view, steer, hold, target, shown } = useCamera(HOME);
   const [dragging, setDragging] = useState(false);
@@ -456,7 +458,14 @@ export function MeshGraph({ peers, selfIdentity, selfIsAdmin = false, selected, 
                   <KaonicMark />
                 </span>
                 <span className={styles.label}>
-                  <span className="mono">{name}</span>
+                  {/* Fixed slots on both sides keep the name in place when the speaker shows. */}
+                  <span className={styles.nameRow}>
+                    <span className={styles.speaker} data-on={node.id === speaking || undefined}>
+                      <Volume2 aria-label={node.id === speaking ? 'speaking' : undefined} aria-hidden={node.id !== speaking} />
+                    </span>
+                    <span className="mono">{name}</span>
+                    <span className={styles.speaker} aria-hidden />
+                  </span>
                   {node.id === SELF && identity ? <span className={styles.sub}>this device</span> : null}
                   {node.peer?.tag ? <span className={styles.sub}>{node.peer.tag}</span> : null}
                 </span>

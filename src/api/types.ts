@@ -296,13 +296,48 @@ export interface RadioConfig {
 /** Optional settings a band offers on this hub. */
 export type RadioCapability = 'fcs' | 'cca' | 'frontend' | 'fsk' | 'qpsk' | 'off' | 'acceleration' | 'antenna' | 'bandwidth_filter';
 
-/** A network-wide change of the mesh band waiting to happen, or waiting to be confirmed. */
+/** A node taking part in a change of the mesh band on every node. */
+export interface SwitchNode {
+  id: string;
+  codename: string | null;
+}
+
+/** The admin's view of each node's answers to a change of the mesh band. */
+export interface SwitchNodes {
+  targets: number;
+  accepted: SwitchNode[];
+  /** Their board cannot take the change. */
+  refused: SwitchNode[];
+  /** No answer to the change (yet). */
+  missing: SwitchNode[];
+  confirmed: SwitchNode[];
+  /** Hubs up to 0.3.2: sent the older message, they cannot confirm. */
+  olderHubs: SwitchNode[];
+}
+
+export type SwitchStage = 'preparing' | 'scheduled' | 'confirming' | 'cancelling';
+
+/** A change of the mesh band waiting to happen, or waiting to be confirmed. */
 export interface PendingSwitch {
-  /** Unix milliseconds. */
+  /** When it switches, in this browser's time. */
   at: number;
-  /** Switched; it goes back unless a node is heard within 60 s. */
+  /** Switched; it goes back unless confirmed. */
   switched: boolean;
   config: RadioConfig;
+  /** A change on every node; absent for a change on this node only and from older hubs. */
+  changeId?: string;
+  stage?: SwitchStage;
+  /** On the admin device: every node's answers. */
+  nodes?: SwitchNodes;
+}
+
+/** How the admin's last change on every node ended (shown for ten minutes). */
+export interface LastSwitch {
+  changeId: string;
+  outcome: 'kept' | 'reverted' | 'cancelled';
+  summary: string;
+  config: RadioConfig;
+  nodes: SwitchNodes;
 }
 
 /** Where a band sits in the spectrum. Each radio module has one of each. */
@@ -355,6 +390,7 @@ export interface RadioBand {
   rangesHz?: [number, number][];
   capabilities?: RadioCapability[];
   pendingSwitch?: PendingSwitch | null;
+  lastSwitch?: LastSwitch | null;
   /** The board's TX power limits on this band, as commd reports them. Absent from older hubs. */
   txPowerMax?: TxPowerMax;
   /** What this board's front end is built for on this band, in MHz; shown, never enforced. Absent from older hubs. */
@@ -488,6 +524,16 @@ export interface PeerTrust {
 /** `active`: both ends proved their certificates and data flows. `refused`: the last attempt failed that check. */
 export type LinkState = 'none' | 'pending' | 'active' | 'refused';
 
+/** What a node last ran on its mesh band, and how the admin knows it. */
+export interface LastRadio {
+  config: RadioConfig;
+  /** `confirmed`, `stayed` (missed or went back from a change), `assumed` (older hub) or `reported` by the node. */
+  source: 'confirmed' | 'stayed' | 'assumed' | 'reported';
+  changeId: string | null;
+  /** Unix milliseconds, on the admin's clock. */
+  ts: number;
+}
+
 export interface Peer {
   id: string;
   codename: string;
@@ -509,6 +555,8 @@ export interface Peer {
   rttMs: number | null;
   tunnelIp: string | null;
   trust: PeerTrust;
+  /** On the admin device: the mesh band settings the node last ran, as far as the admin knows. */
+  lastRadio?: LastRadio | null;
   link: {
     state: LinkState;
     /** Why the last link was refused or dropped. */
@@ -525,6 +573,12 @@ export interface NodeDetails {
   version: string;
   /** The node's operating system release; empty when it did not say. */
   osVersion: string;
+  /** The Kaonic system image version; null when not known. */
+  imageVersion: string | null;
+  /** The board's serial number; empty when it did not say. */
+  serial: string;
+  /** Board name, e.g. "Kaonic 1S r30"; empty from older hubs. */
+  model: string;
   uptimeSecs: number;
   battery: Battery | null;
   /** The node's own four radio bands. */

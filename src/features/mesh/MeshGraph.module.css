@@ -375,3 +375,31 @@
   margin: 0 3px;
   border-radius: 50%;
 }
+
+/* A name between two fixed slots: the left one shows a speaker while that node talks. */
+.nameRow {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.speaker {
+  display: inline-flex;
+  width: 13px;
+  height: 13px;
+}
+.speaker svg {
+  width: 13px;
+  height: 13px;
+  color: var(--ok);
+  visibility: hidden;
+}
+.speaker[data-on] svg {
+  visibility: visible;
+  animation: speaker 1s ease-in-out infinite;
+}
+@keyframes speaker {
+  50% { opacity: 0.45; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .speaker[data-on] svg { animation: none; }
+}

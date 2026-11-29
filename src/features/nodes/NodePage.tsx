@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { ArrowLeft } from 'lucide-react';
 import { maxTxPower } from '@/api/radioLimits';
-import type { BandId, NodeDetails, Peer } from '@/api';
+import type { BandId, LastRadio, NodeDetails, Peer } from '@/api';
 import { errorMessage, validationFields } from '@/api';
 import { nodePagePath } from '@/app/pages';
 import { useDevice, useNodeDetails, useNodeJobs, usePeers, useSetNodeCodename, useSetNodeList } from '@/data/queries';
@@ -12,7 +12,8 @@ import { formatAgo, seenText, formatDuration, shortHash } from '@/lib/format';
 import { Page, PanelGrid } from '@/shell/Page';
 import { Badge, Button, EmptyState, Field, FormError, Input, KeyValues, LoadError, Notice, Panel, Skeleton, Status } from '@/ui';
 import { JobStatus, JOB_NAMES } from './jobs';
-import { LINK_TEXT, LIST_TEXT, NETWORK_TEXT } from './labels';
+import { LINK_TEXT, LIST_TEXT } from './labels';
+import { NetworkTrust } from './NetworkTrust';
 import { BlockDialog, ChangeRadioDialog, RestartDialog, TalkSettingsDialog, UpdateSoftwareDialog } from './NodeActionDialogs';
 import { OpenShellDialog, ShellPanel } from './RemoteShell';
 import styles from './NodePage.module.css';
@@ -92,7 +93,9 @@ function NodeView({ peer, peers }: { peer: Peer; peers: readonly Peer[] }) {
               ['Identity', <span className={`${styles.hash} mono`}>{peer.id}</span>],
               ['Codename', <span className="mono">{peer.codename}</span>],
               ['List', LIST_TEXT[peer.list]],
-              ['Network', NETWORK_TEXT[peer.trust.network]],
+              ['Network', <NetworkTrust network={peer.trust.network} />],
+              ['Serial', <span className="mono">{details.data?.serial || dash}</span>],
+              ['Board', details.data?.model || dash],
               ['First seen', formatAgo(peer.firstSeenTs)],
             ]}
           />
@@ -131,6 +134,7 @@ function NodeView({ peer, peers }: { peer: Peer; peers: readonly Peer[] }) {
           <KeyValues
             rows={[
               ['Version', <span className="num">{version}</span>],
+              ['Image', <span className="num">{details.data?.imageVersion || dash}</span>],
               ['System', details.data?.osVersion || dash],
               ['Uptime', details.data ? formatDuration(details.data.uptimeSecs) : dash],
               ['Battery', details.data?.battery ? `${details.data.battery.percent}%` : dash],
@@ -182,6 +186,7 @@ function NodeView({ peer, peers }: { peer: Peer; peers: readonly Peer[] }) {
 
       {managed ? (
         <Panel title="Radio" flush>
+          {peer.lastRadio ? <LastRadioNote last={peer.lastRadio} online={peer.online} /> : null}
           {!peer.online ? (
             <EmptyState title="The radio settings can be read when the node is back in range." />
           ) : details.isPending ? (
@@ -269,5 +274,23 @@ function SettingsPanel({ peer, details, onTalk }: { peer: Peer; details: NodeDet
         </div>
       ) : null}
     </Panel>
+  );
+}
+
+const LAST_RADIO_SOURCE: Record<LastRadio['source'], string> = {
+  confirmed: 'confirmed a change',
+  stayed: 'missed a change and kept these',
+  assumed: 'sent by a change; an older hub cannot confirm',
+  reported: 'reported by the node',
+};
+
+/** The node's last known mesh band, for bringing back by hand a node a change left behind. */
+function LastRadioNote({ last, online }: { last: LastRadio; online: boolean }) {
+  const when = `${new Date(last.ts).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  const text = `${describeRadio(last.config)}, power ${last.config.txPower}: ${LAST_RADIO_SOURCE[last.source]} (${when}).`;
+  return (
+    <div className={styles.pad}>
+      <Notice tone={!online && last.source === 'stayed' ? 'warn' : 'neutral'}>Mesh band last known: {text}</Notice>
+    </div>
   );
 }

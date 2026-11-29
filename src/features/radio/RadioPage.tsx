@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { validationFields, type RadioBand } from '@/api';
-import { useAuthState, useRadioBands, useSetRadioBandFilter, useUpdateRadioBand, useUpdateRadioBandEverywhere } from '@/data/queries';
+import { validationFields, type RadioBand, type SwitchNode, type SwitchNodes } from '@/api';
+import { ShieldUser } from 'lucide-react';
+import { useAuthState, useCancelRadioSwitch, useDevice, usePeers, useRadioBands, useSetRadioBandFilter, useUpdateRadioBand, useUpdateRadioBandEverywhere } from '@/data/queries';
 import { formatFrequency } from '@/lib/format';
 import { DEFAULT_TRAFFIC_RANGE, TRAFFIC_RANGES, TrafficChart } from '@/features/traffic/TrafficChart';
 import { Page } from '@/shell/Page';
@@ -43,6 +44,8 @@ export default function RadioPage() {
 /** One band: its settings on the left, what it is doing on the air on the right. */
 function BandPanel({ band, windowMs, isAdmin }: { band: RadioBand; windowMs: number; isAdmin: boolean }) {
   const on = band.config.modulation.kind !== 'off';
+  // The change on every node this panel follows.
+  const [progress, setProgress] = useState<{ changeId: string | null } | null>(null);
   return (
     <Panel
       title={BAND_NAMES[band.id]}
@@ -53,11 +56,12 @@ function BandPanel({ band, windowMs, isAdmin }: { band: RadioBand; windowMs: num
         </>
       }
     >
-      {band.pendingSwitch ? <PendingSwitchNotice band={band} /> : null}
+      {band.pendingSwitch ? <PendingSwitchNotice band={band} onDetails={() => setProgress({ changeId: band.pendingSwitch?.changeId ?? null })} /> : null}
+      {progress ? <SwitchProgressDialog band={band} changeId={progress.changeId} onClose={() => setProgress(null)} /> : null}
       {band.test?.running ? <RunningTestNotice band={band} canStop={isAdmin} /> : null}
       <div className={styles.band}>
         {/* The key resets the form to the saved values whenever they change. */}
-        <BandForm key={JSON.stringify(band.config)} band={band} />
+        <BandForm key={JSON.stringify(band.config)} band={band} onStarted={(changeId) => setProgress({ changeId })} />
         {on ? <BandActivity band={band} windowMs={windowMs} /> : <p className={styles.off}>This band is switched off. Choose a modulation to turn it on.</p>}
       </div>
     </Panel>
@@ -77,26 +81,152 @@ function BandActivity({ band, windowMs }: { band: RadioBand; windowMs: number })
   );
 }
 
-/** A network-wide change of this band: when it happens, and what happens if it fails. */
-function PendingSwitchNotice({ band }: { band: RadioBand }) {
-  const pending = band.pendingSwitch!;
+/** Ticks once a second, for countdowns. */
+function useNow() {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
+  return now;
+}
+
+/** A moment as UTC time of day. */
+const utc = (ms: number) => `${new Date(ms).toISOString().slice(11, 19)} UTC`;
+
+const target = (config: RadioBand['config']) => `${formatFrequency(centreHz(config))}, ${config.modulation.kind.toUpperCase()}`;
+
+/** A change of this band waiting to happen or to be confirmed. */
+function PendingSwitchNotice({ band, onDetails }: { band: RadioBand; onDetails?: () => void }) {
+  const pending = band.pendingSwitch!;
+  const now = useNow();
   const seconds = Math.max(0, Math.ceil((pending.at - now) / 1000));
-  const target = `${formatFrequency(centreHz(pending.config))}, ${pending.config.modulation.kind.toUpperCase()}`;
+  const everyNode = Boolean(pending.changeId);
+  const text = pending.switched
+    ? everyNode
+      ? `Switched to ${target(pending.config)}. Waiting for the admin's confirmation; without it this node goes back.`
+      : `Switched to ${target(pending.config)}. Waiting to hear another node; if none is heard within a minute, this node goes back.`
+    : pending.stage === 'preparing'
+      ? `Checking a change to ${target(pending.config)} with every node.`
+      : `${everyNode ? 'Every node switches' : 'Switches'} to ${target(pending.config)} in ${seconds} s (${utc(pending.at)}).`;
   return (
     <Notice tone="warn">
-      {pending.switched
-        ? `Switched to ${target}. Waiting to hear another node; if none is heard within a minute, this node goes back.`
-        : `Every node switches to ${target} in ${seconds} s.`}
+      {text}{' '}
+      {onDetails && pending.nodes ? (
+        <Button type="button" size="small" onClick={onDetails}>
+          Progress
+        </Button>
+      ) : null}
     </Notice>
   );
 }
 
-function BandForm({ band }: { band: RadioBand }) {
+const STEPS = ['Check', 'Switch', 'Confirm'] as const;
+
+type NodeState = { label: string; tone: 'neutral' | 'ok' | 'warn' | 'danger' };
+
+/** Each node once, with where it stands. */
+function nodeRows(nodes: SwitchNodes, stage: string): { node: SwitchNode; state: NodeState }[] {
+  const rows = new Map<string, { node: SwitchNode; state: NodeState }>();
+  const ended = stage === 'kept' || stage === 'reverted';
+  const calledOff = stage === 'cancelling' || stage === 'cancelled';
+  const set = (list: SwitchNode[], state: NodeState) => list.forEach((node) => rows.set(node.id, { node, state }));
+  set(nodes.missing, stage === 'preparing' ? { label: 'Checking', tone: 'neutral' } : { label: 'No answer', tone: 'danger' });
+  set(
+    nodes.accepted,
+    calledOff
+      ? { label: 'Called off', tone: 'neutral' }
+      : stage === 'confirming'
+        ? { label: 'Confirming', tone: 'neutral' }
+        : ended
+          ? { label: 'Not confirmed', tone: 'warn' }
+          : { label: 'Ready', tone: 'ok' },
+  );
+  set(nodes.olderHubs, { label: 'Older hub', tone: 'warn' });
+  set(nodes.refused, { label: 'Refused', tone: 'danger' });
+  if (!calledOff) set(nodes.confirmed, { label: 'Confirmed', tone: 'ok' });
+  return [...rows.values()].sort((a, b) => (a.node.codename ?? a.node.id).localeCompare(b.node.codename ?? b.node.id));
+}
+
+/** The hub's summary without its change id, as a sentence. */
+const outcomeText = (summary: string) => {
+  const text = summary.replace(/^change [0-9a-f]+ /, '');
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+};
+
+/** The admin's change of the mesh band on every node, step by step and node by node. */
+function SwitchProgressDialog({ band, changeId, onClose }: { band: RadioBand; changeId: string | null; onClose: () => void }) {
+  const cancel = useCancelRadioSwitch();
+  const bands = useRadioBands();
+  const now = useNow();
+  const pending = band.pendingSwitch?.changeId && (!changeId || band.pendingSwitch.changeId === changeId) ? band.pendingSwitch : null;
+  const last = !pending && band.lastSwitch && (!changeId || band.lastSwitch.changeId === changeId) ? band.lastSwitch : null;
+  // Until the hub shows the change, keep asking (the page polls only while a change is pending).
+  const known = Boolean(pending || last);
+  const { refetch } = bands;
+  useEffect(() => {
+    if (known) return;
+    const timer = setInterval(() => void refetch(), 1000);
+    return () => clearInterval(timer);
+  }, [known, refetch]);
+  const stage = pending?.stage ?? last?.outcome ?? null;
+  const nodes = pending?.nodes ?? last?.nodes;
+  const config = pending?.config ?? last?.config;
+  const step = stage === 'preparing' ? 0 : stage === 'scheduled' ? 1 : 2;
+  const seconds = pending ? Math.max(0, Math.ceil((pending.at - now) / 1000)) : 0;
+  const status = last
+    ? outcomeText(last.summary)
+    : stage === 'preparing'
+      ? `Checking with ${nodes?.targets ?? 0} node${nodes?.targets === 1 ? '' : 's'}…`
+      : stage === 'scheduled'
+        ? `Switching in ${seconds} s (${utc(pending!.at)}).`
+        : stage === 'confirming'
+          ? 'Switched. Waiting for the nodes to confirm…'
+          : stage === 'cancelling'
+            ? pending?.switched
+              ? 'Calling it off: telling every node to go back…'
+              : 'Calling it off: telling every node…'
+            : 'Waiting for the hub…';
+  const done = Boolean(last);
+  const kept = last?.outcome === 'kept';
+  return (
+    <Dialog title={config ? `Mesh band to ${target(config)}` : 'Mesh band change'} onClose={onClose}>
+      <ol className={styles.steps}>
+        {STEPS.map((name, index) => (
+          <li key={name} data-state={done ? (kept ? 'done' : 'off') : index < step ? 'done' : index === step ? 'now' : 'next'}>
+            {name}
+          </li>
+        ))}
+      </ol>
+      <p className={styles.switchStatus} data-outcome={done ? last?.outcome : undefined} aria-live="polite">
+        {status}
+      </p>
+      {nodes && nodes.targets > 0 ? (
+        <ul className={styles.switchNodes}>
+          {nodeRows(nodes, stage ?? 'preparing').map(({ node, state }) => (
+            <li key={node.id}>
+              <span title={node.id}>{node.codename || node.id.slice(0, 8)}</span>
+              <Badge tone={state.tone}>{state.label}</Badge>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <FormError error={cancel.error} />
+      <div className={styles.actions}>
+        {pending && stage !== 'cancelling' ? (
+          <Button type="button" variant="danger" busy={cancel.isPending} onClick={() => cancel.mutate(band.id)}>
+            Call off
+          </Button>
+        ) : null}
+        <Button type="button" variant={done ? 'primary' : 'default'} onClick={onClose}>
+          Close
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
+
+function BandForm({ band, onStarted }: { band: RadioBand; onStarted: (changeId: string | null) => void }) {
   const draft = useRadioDraft(band.config, band);
   const update = useUpdateRadioBand();
   const everywhere = useUpdateRadioBandEverywhere();
@@ -107,6 +237,15 @@ function BandForm({ band }: { band: RadioBand }) {
   const off = draft.config.modulation.kind === 'off';
   const mesh = band.usedBy.includes('mesh');
   const isAdmin = auth.data?.role === 'admin';
+  // Only the Kaonic Admin device can change the mesh band of every node.
+  const adminDevice = useDevice().data?.isAdmin ?? false;
+  const peers = usePeers();
+  // Our nodes without a secure link now: a change on every node does not reach them.
+  const unreachable = adminDevice ? (peers.data ?? []).filter((peer) => peer.list === 'whitelist' && !peer.trust.isAdmin && (!peer.online || peer.link.state !== 'active')) : [];
+  const startEverywhere = (now: boolean) => {
+    setConfirming(false);
+    everywhere.mutate({ id: band.id, config: draft.config, now }, { onSuccess: (result) => onStarted(result.changeId) });
+  };
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -127,11 +266,6 @@ function BandForm({ band }: { band: RadioBand }) {
         ) : null}
 
         <FormError error={update.error ?? everywhere.error} />
-        {everywhere.isSuccess ? (
-          <Notice>
-            Sent to {everywhere.data.nodes} node{everywhere.data.nodes === 1 ? '' : 's'}. Every node switches at {new Date(everywhere.data.switchAt).toLocaleTimeString()}.
-          </Notice>
-        ) : null}
 
         <div className={styles.actions}>
           <span className={styles.rssi}>{off ? '' : band.lastRssi !== null ? `Last signal ${band.lastRssi} dBm` : 'No signal received yet'}</span>
@@ -140,8 +274,18 @@ function BandForm({ band }: { band: RadioBand }) {
               Test message
             </Button>
           ) : null}
-          {mesh ? (
-            <Button type="button" busy={everywhere.isPending} disabled={!isAdmin || !draft.dirty || !draft.valid || off || Boolean(band.pendingSwitch)} onClick={() => setConfirming(true)}>
+        </div>
+        <div className={styles.applyRow}>
+          {mesh && isAdmin && adminDevice ? (
+            <Button
+              type="button"
+              variant="danger"
+              busy={everywhere.isPending}
+              disabled={!draft.dirty || !draft.valid || off || Boolean(band.pendingSwitch)}
+              onClick={() => setConfirming(true)}
+              title="Kaonic Admin only: changes the mesh band on every node"
+            >
+              <ShieldUser aria-hidden />
               Apply to all nodes
             </Button>
           ) : null}
@@ -153,34 +297,23 @@ function BandForm({ band }: { band: RadioBand }) {
         {confirming ? (
           <Dialog title="Change the mesh band on every node?" onClose={() => setConfirming(false)}>
             <p>
-              The new setting ({formatFrequency(centreHz(draft.config))}, {draft.config.modulation.kind.toUpperCase()}) goes to every node this device has a link
-              to. All of them, this one included, switch together: in 10 seconds, or right away with <strong>Switch now</strong>.
+              Every node with a link to this device first checks {target(draft.config)}; then all switch together and keep it once this device confirms. A
+              node that is not confirmed goes back to the old setting.
             </p>
-            <p>
-              Nodes that are out of reach now do not get it and stay on the old setting. A node that hears no other node within a minute of switching goes back
-              to the old setting by itself.
-            </p>
+            {unreachable.length > 0 ? (
+              <Notice tone="warn">
+                {unreachable.length === 1 ? '1 node is' : `${unreachable.length} nodes are`} out of reach and will stay on the old radio settings:{' '}
+                {unreachable.map((peer) => peer.codename || peer.id.slice(0, 8)).join(', ')}. They cannot reach the mesh until their radio is changed by hand.
+              </Notice>
+            ) : null}
             <div className={styles.actions}>
               <Button type="button" onClick={() => setConfirming(false)}>
                 Cancel
               </Button>
-              <Button
-                type="button"
-                onClick={() => {
-                  setConfirming(false);
-                  everywhere.mutate({ id: band.id, config: draft.config });
-                }}
-              >
-                Switch in 10 s
+              <Button type="button" onClick={() => startEverywhere(false)}>
+                Switch
               </Button>
-              <Button
-                type="button"
-                variant="primary"
-                onClick={() => {
-                  setConfirming(false);
-                  everywhere.mutate({ id: band.id, config: draft.config, now: true });
-                }}
-              >
+              <Button type="button" variant="primary" onClick={() => startEverywhere(true)}>
                 Switch now
               </Button>
             </div>

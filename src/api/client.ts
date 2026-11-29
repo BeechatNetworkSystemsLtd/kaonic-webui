@@ -210,11 +210,12 @@ export interface HubApi {
     bands(): Promise<RadioBand[]>;
     updateBand(id: BandId, config: RadioConfig): Promise<RadioBand>;
     /**
-     * The mesh band on every node at once (admin device only): sent to every linked node,
-     * all switch at `switchAt` (this browser's time): in 10 s, or with `now` in 2 s, just
-     * long enough for the change to reach every node. A node that hears nobody within 60 s goes back.
+     * Changes the mesh band on every node (admin device only). All switch at about `switchAt`
+     * (this browser's time); progress is in the band's `pendingSwitch`.
      */
-    updateBandEverywhere(id: BandId, config: RadioConfig, now?: boolean): Promise<{ switchAt: number; nodes: number }>;
+    updateBandEverywhere(id: BandId, config: RadioConfig, now?: boolean): Promise<{ switchAt: number; nodes: number; changeId: string | null }>;
+    /** Calls off the change on every node: before the switch nobody moves, after it everyone goes back. */
+    cancelSwitch(id: BandId): Promise<RadioBand>;
     /** The band's sub-GHz filter, applied straight away for the frequency the band runs now. */
     setBandFilter(id: BandId, filter: FilterChoice): Promise<RadioBand>;
     /** Sends a test message on a band (once), or starts sending it repeatedly; replaces the band's running test. */
