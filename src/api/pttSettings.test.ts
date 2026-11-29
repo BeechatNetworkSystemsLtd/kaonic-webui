@@ -38,7 +38,7 @@ describe('push-to-talk settings', () => {
   it('maps every setting to the wire and back, and only what changed in a patch', () => {
     const wire = fromPttSettings(DEFAULT_PTT_SETTINGS);
     expect(Object.keys(wire)).toHaveLength(28);
-    expect(wire).toMatchObject({ talk_input: 'device', squelch_preroll_ms: 120, opus_packet_loss_pct: 0, spectrum_bands: 14, volume: null });
+    expect(wire).toMatchObject({ talk_input: 'device', squelch_preroll_ms: 120, opus_packet_loss_pct: 20, spectrum_bands: 14, volume: null });
     expect(toPttSettings(wire as Parameters<typeof toPttSettings>[0])).toEqual(DEFAULT_PTT_SETTINGS);
     expect(fromPttSettings({ rxWhileTx: true })).toEqual({ rx_while_tx: true });
   });

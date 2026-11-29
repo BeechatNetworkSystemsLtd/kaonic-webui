@@ -1,4 +1,5 @@
 import type {
+  MicLevels,
   CoreProgramId,
   AdminSecret,
   AuthState,
@@ -261,6 +262,10 @@ export interface HubApi {
     updateSettings(patch: Partial<PttSettings>): Promise<PttSettings>;
     /** A one-second tone on the device's speaker; nothing goes on the air. */
     testTone(): Promise<void>;
+    /** Records `seconds` from the device's microphone (nothing goes on the air) and measures it. */
+    micTest(seconds: number): Promise<MicLevels>;
+    /** Plays the last microphone test on the device's speaker. */
+    micReplay(): Promise<void>;
     /** A UDP session for a phone app or ATAK plugin. */
     createSession(): Promise<PttSession>;
     /** The device's ALSA capture and playback devices. */

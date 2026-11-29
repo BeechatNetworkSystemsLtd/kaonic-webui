@@ -526,6 +526,13 @@ export function createHttpApi(options: HttpApiOptions = {}): HubApi {
       testTone: async () => {
         await write<void>('POST', '/ptt/test-tone');
       },
+      micTest: async (seconds) => {
+        const wire = await write<{ seconds: number; peak_dbfs: number; rms_dbfs: number; clipped_pct: number }>('POST', '/ptt/test/capture', { seconds }, { timeoutMs: (seconds + 10) * 1000 });
+        return { seconds: wire.seconds, peakDbfs: wire.peak_dbfs, rmsDbfs: wire.rms_dbfs, clippedPct: wire.clipped_pct };
+      },
+      micReplay: async () => {
+        await write<void>('POST', '/ptt/test/capture/play');
+      },
       createSession: async () => toPttSession(await write<WirePttSession>('POST', '/ptt/sessions', { transport: 'udp' })),
       devices: async () => toPttDevices(await get<WirePttDevices>('/ptt/devices')),
       key: () => floorRequest(() => write<void>('POST', '/ptt/key')),

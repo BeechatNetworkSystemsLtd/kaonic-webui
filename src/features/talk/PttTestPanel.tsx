@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import type { PttState } from '@/api';
-import { useDeletePttTestWav, usePttTestTone, usePttTestWav, useStartPttTestTx, useStopPttTestTx, useUploadPttTestWav } from '@/data/queries';
+import type { MicLevels, PttState } from '@/api';
+import { useDeletePttTestWav, useMicReplay, useMicTest, usePttTestTone, usePttTestWav, useStartPttTestTx, useStopPttTestTx, useUploadPttTestWav } from '@/data/queries';
 import { formatBytes } from '@/lib/format';
 import { Button, FormError, Notice, Panel, Switch } from '@/ui';
 import { Row } from './controls';
@@ -8,7 +8,8 @@ import styles from './TalkPage.module.css';
 
 /*
  * The plugin's test tools: a recording (WAV) or a tone sent to every node as
- * a normal burst, once or looped, and a tone on this device's speaker alone.
+ * a normal burst, once or looped, a tone on this device's speaker alone, and a
+ * microphone test recorded and played back on this device only.
  * A test transmission takes the floor like talk does, and is shown on air as
  * this device, source "test".
  */
@@ -17,6 +18,17 @@ const MAX_WAV_BYTES = 32 * 1024 * 1024;
 
 const seconds = (durationMs: number) => `${(durationMs / 1000).toFixed(1)} s`;
 
+/** Seconds a microphone test records. */
+const MIC_TEST_SECONDS = 5;
+
+/** What a microphone test's levels mean for talk, in plain words. */
+export function micVerdict(levels: MicLevels): { tone: 'neutral' | 'warn' | 'danger'; text: string } {
+  if (levels.clippedPct >= 0.5) return { tone: 'danger', text: 'Too loud: the input clips. Lower the microphone gain.' };
+  if (levels.peakDbfs < -40) return { tone: 'danger', text: 'Almost nothing heard. Check the microphone and raise its gain.' };
+  if (levels.peakDbfs < -24) return { tone: 'warn', text: 'Quiet. Speak closer or raise the microphone gain.' };
+  return { tone: 'neutral', text: 'Good level.' };
+}
+
 export function PttTestPanel({ state, canChange }: { state: PttState; canChange: boolean }) {
   const wav = usePttTestWav();
   const upload = useUploadPttTestWav();
@@ -24,6 +36,8 @@ export function PttTestPanel({ state, canChange }: { state: PttState; canChange:
   const start = useStartPttTestTx();
   const stop = useStopPttTestTx();
   const tone = usePttTestTone();
+  const mic = useMicTest();
+  const replay = useMicReplay();
   const [loop, setLoop] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const [tooLarge, setTooLarge] = useState(false);
@@ -82,6 +96,27 @@ export function PttTestPanel({ state, canChange }: { state: PttState; canChange:
           </div>
         </Row>
         {tooLarge ? <Notice tone="warn">That file is larger than 32 MiB.</Notice> : null}
+        <Row
+          label="Microphone test"
+          hint={`Records ${MIC_TEST_SECONDS} s from this device’s microphone, shows its level and plays it back on its speaker. Nothing goes on the air.`}
+        >
+          <div className={styles.inline}>
+            <Button size="small" busy={mic.isPending} disabled={off || !state.audio.device || testing} onClick={() => mic.mutate(MIC_TEST_SECONDS)}>
+              {mic.isPending ? 'Speak now…' : `Record ${MIC_TEST_SECONDS} s`}
+            </Button>
+            <Button size="small" busy={replay.isPending} disabled={off || !mic.data} onClick={() => replay.mutate()}>
+              Play back
+            </Button>
+          </div>
+        </Row>
+        {mic.data ? (
+          <Notice tone={micVerdict(mic.data).tone}>
+            <span className="num">
+              Peak {mic.data.peakDbfs.toFixed(1)} dBFS, average {mic.data.rmsDbfs.toFixed(1)} dBFS{mic.data.clippedPct > 0 ? `, ${mic.data.clippedPct.toFixed(1)} % clipped` : ''}.
+            </span>{' '}
+            {micVerdict(mic.data).text}
+          </Notice>
+        ) : null}
         <Row label="Repeat" hint="Send it again and again until stopped.">
           <Switch label="Repeat" checked={loop} disabled={off || testing} onChange={setLoop} />
         </Row>
@@ -101,7 +136,7 @@ export function PttTestPanel({ state, canChange }: { state: PttState; canChange:
         </p>
         {testing ? <Notice>On air: the test transmission is going to every node.</Notice> : null}
         {refused ? <Notice tone="warn">Not sent: {refused}</Notice> : null}
-        <FormError error={upload.error ?? remove.error ?? start.error ?? stop.error ?? tone.error} />
+        <FormError error={upload.error ?? remove.error ?? start.error ?? stop.error ?? tone.error ?? mic.error ?? replay.error} />
       </div>
     </Panel>
   );

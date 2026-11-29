@@ -503,6 +503,8 @@ export function useUpdatePttSettings() {
 }
 
 export const usePttTestTone = () => useMutation({ mutationFn: () => api.ptt.testTone() });
+export const useMicTest = () => useMutation({ mutationFn: (seconds: number) => api.ptt.micTest(seconds) });
+export const useMicReplay = () => useMutation({ mutationFn: () => api.ptt.micReplay() });
 
 /** The device's sound cards; they change only when one is plugged in, so this is not polled. */
 export const usePttDevices = (enabled: boolean) => useQuery({ queryKey: keys.pttDevices, queryFn: api.ptt.devices, enabled, staleTime: 60_000 });

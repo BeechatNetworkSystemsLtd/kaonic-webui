@@ -1339,3 +1339,14 @@ export interface BootJob {
   result: KernelInstallResult | null;
   error: string | null;
 }
+
+/** A microphone test recording, measured on the device. */
+export interface MicLevels {
+  seconds: number;
+  /** Loudest sample, dBFS (-96 for silence). */
+  peakDbfs: number;
+  /** Average level, dBFS. */
+  rmsDbfs: number;
+  /** Share of samples at full scale, percent. */
+  clippedPct: number;
+}
