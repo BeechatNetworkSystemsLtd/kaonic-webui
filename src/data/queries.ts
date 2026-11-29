@@ -146,6 +146,9 @@ export function useRestartService() {
 export const useReboot = () => useMutation({ mutationFn: api.device.reboot });
 /** The system report, fetched fresh each time (it is copied, not shown). */
 export const useSystemReport = () => useMutation({ mutationFn: api.system.report });
+/** The event log's newest lines, fetched when asked for (shown, not kept). */
+export const useEventLog = () => useMutation({ mutationFn: () => api.system.logs(100) });
+export const useDownloadLogs = () => useMutation({ mutationFn: api.system.downloadLogs });
 
 /* ── boot slots and kernel install ── */
 

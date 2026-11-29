@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { errorMessage } from '@/api';
-import { useAuthState, useDevice, useFactoryReset, useMetrics, useReboot, useSystemReport } from '@/data/queries';
+import { useAuthState, useDevice, useDownloadLogs, useEventLog, useFactoryReset, useMetrics, useReboot, useSystemReport } from '@/data/queries';
+import { fileStamp, saveFile } from '@/lib/download';
 import { formatDuration, formatMegabytes } from '@/lib/format';
 import { Page, PanelGrid } from '@/shell/Page';
-import { Button, Field, Input, KeyValues, LoadError, Meter, Notice, Panel, Skeleton } from '@/ui';
+import { Button, Dialog, Field, Input, KeyValues, LoadError, Meter, Notice, Panel, Skeleton } from '@/ui';
 import { SoftwarePanel } from './SoftwarePanel';
 import { OsPanel } from './UpdateOs';
 import { PagesPanel } from './PagesPanel';
@@ -117,6 +118,49 @@ function SystemData() {
       </div>
       {copied === 'copied' ? <Notice>Copied. Paste it into your message.</Notice> : null}
       {copied && copied !== 'copied' ? <Notice tone="danger">{copied}</Notice> : null}
+      <Logs />
+    </>
+  );
+}
+
+/** The device's event log: the newest lines in a popup, or everything as a file. */
+function Logs() {
+  const log = useEventLog();
+  const download = useDownloadLogs();
+  const device = useDevice();
+  const [open, setOpen] = useState(false);
+  async function onDownload() {
+    const blob = await download.mutateAsync();
+    saveFile(blob, `kaonic-logs-${device.data?.codename ?? 'device'}-${fileStamp(Date.now())}.txt`);
+  }
+  return (
+    <>
+      <div className={styles.action}>
+        <div>
+          <p className={styles.serviceName}>Logs</p>
+          <p className={styles.unit}>Group key sync, provisioning and secure links, kept on the device. The download adds the system data and the hub's latest log.</p>
+        </div>
+        <div className={styles.buttons}>
+          <Button busy={log.isPending} onClick={() => { setOpen(true); log.mutate(); }}>
+            See logs
+          </Button>
+          <Button busy={download.isPending} onClick={() => void onDownload().catch(() => undefined)}>
+            Download logs
+          </Button>
+        </div>
+      </div>
+      {download.isError ? <Notice tone="danger">{errorMessage(download.error)}</Notice> : null}
+      {open ? (
+        <Dialog title="Latest 100 log lines" wide onClose={() => setOpen(false)}>
+          {log.isError ? (
+            <Notice tone="danger">{errorMessage(log.error)}</Notice>
+          ) : log.data ? (
+            log.data.length === 0 ? <p>Nothing logged yet.</p> : <pre className={styles.log}>{[...log.data].reverse().join('\n')}</pre>
+          ) : (
+            <Skeleton lines={6} />
+          )}
+        </Dialog>
+      ) : null}
     </>
   );
 }

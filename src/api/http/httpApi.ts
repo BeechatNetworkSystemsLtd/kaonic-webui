@@ -388,6 +388,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HubApi {
 
     system: {
       report: async () => (await transport.download('/system/report')).text(),
+      logs: async (lines = 100) => (await get<{ lines: string[] }>(`/system/logs?lines=${lines}`)).lines,
+      downloadLogs: () => transport.download('/system/logs/download'),
       time: async () => toDeviceTime(await get<WireDeviceTime>('/system/time')),
       setTime: async (nowMs) => toDeviceTime(await write<WireDeviceTime>('PUT', '/system/time', { now_ms: Math.round(nowMs) })),
       syncTime: async () => {

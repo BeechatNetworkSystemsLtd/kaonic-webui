@@ -1289,6 +1289,10 @@ export function createMockApi(options: MockOptions = {}): HubApi {
         const nodes = peers.filter((peer) => peer.online && peer.list === 'whitelist').length;
         return { nodes, time: { nowMs: Date.now() + clockOffsetMs, valid: true, source: 'browser' as const } };
       }),
+      logs: authed((lines: number = 100) =>
+        Array.from({ length: Math.min(lines, 12) }, (_, index) => `2026-11-29 18:${String(10 + index).padStart(2, '0')}:00 UTC ptt-key    mock event ${index + 1}`),
+      ),
+      downloadLogs: authed(() => new Blob(['Kaonic system report (mock)\n\nEvent log\n'])),
       report: authed(() =>
         [
           'Kaonic system report',

@@ -147,6 +147,10 @@ export interface HubApi {
   system: {
     /** Everything about this device's Kaonic software and OS, as plain text to paste into a support request. Admin only. */
     report(): Promise<string>;
+    /** The newest lines of the device's event log (key sync, provisioning, links), oldest first. Admin only. */
+    logs(lines?: number): Promise<string[]>;
+    /** The system report, the event log and the hub's latest journal lines, as a text file. Admin only. */
+    downloadLogs(): Promise<Blob>;
     /** The device's clock and whether it is valid. */
     time(): Promise<DeviceTime>;
     /** Sets this device's clock from this browser and saves it. On the admin device it goes to every node at once. Admin only. */
