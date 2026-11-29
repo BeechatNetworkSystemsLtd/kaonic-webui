@@ -533,7 +533,7 @@ export interface PeerTrust {
 }
 
 /** `active`: both ends proved their certificates and data flows. `refused`: the last attempt failed that check. */
-export type LinkState = 'none' | 'pending' | 'active' | 'refused';
+export type LinkState = 'none' | 'pending' | 'active' | 'refused' | 'no_answer';
 
 /** What a node last ran on its mesh band, and how the admin knows it. */
 export interface LastRadio {

@@ -12,5 +12,6 @@ export const LINK_TEXT: Record<LinkState, string> = {
   active: 'Secure link up',
   pending: 'Connecting',
   refused: 'Refused',
+  no_answer: 'No answer',
   none: 'No link',
 };

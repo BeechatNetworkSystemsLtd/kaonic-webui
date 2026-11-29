@@ -410,7 +410,7 @@ export interface WirePeer {
     is_admin: boolean;
     provisioning: { state: 'running' | 'failed'; detail: string; updated_ts: number } | null;
   };
-  link: { state: 'none' | 'pending' | 'active' | 'refused'; rtt_ms: number | null; detail: string | null };
+  link: { state: 'none' | 'pending' | 'active' | 'refused' | 'no_answer'; rtt_ms: number | null; detail: string | null };
   tunnel_ip: string | null;
   last_radio?: { config: WireRadioConfig; source: 'confirmed' | 'stayed' | 'assumed' | 'reported'; change_id: string | null; ts_ms: number } | null;
 }
