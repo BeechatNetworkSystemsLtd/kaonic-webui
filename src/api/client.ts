@@ -1,5 +1,6 @@
 import type {
   MicLevels,
+  Telemetry,
   CoreProgramId,
   AdminSecret,
   AuthState,
@@ -152,6 +153,12 @@ export interface HubApi {
     logs(lines?: number): Promise<string[]>;
     /** The system report, the event log and the hub's latest journal lines, as a text file. Admin only. */
     downloadLogs(): Promise<Blob>;
+    /** The local telemetry recording. */
+    telemetry(): Promise<Telemetry>;
+    /** Starts recording everything on the radio (replacing the last recording), or stops it. */
+    setTelemetry(on: boolean): Promise<Telemetry>;
+    /** The recording as a binary file, also while it runs. */
+    downloadTelemetry(): Promise<Blob>;
     /** The device's clock and whether it is valid. */
     time(): Promise<DeviceTime>;
     /** Sets this device's clock from this browser and saves it. On the admin device it goes to every node at once. Admin only. */

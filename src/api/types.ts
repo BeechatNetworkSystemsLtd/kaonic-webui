@@ -1350,3 +1350,18 @@ export interface MicLevels {
   /** Share of samples at full scale, percent. */
   clippedPct: number;
 }
+
+/** The local telemetry recording: everything on the radio, kept in memory until the next one or a restart. */
+export interface Telemetry {
+  /** `stopped`: there is a recording to download. */
+  state: 'idle' | 'recording' | 'stopped';
+  startedTs: number | null;
+  stoppedTs: number | null;
+  elapsedSecs: number;
+  bytes: number;
+  records: number;
+  /** Why it stopped: `stopped`, `time limit`, `size limit`, or a write error. */
+  reason: string | null;
+  maxSecs: number;
+  maxBytes: number;
+}

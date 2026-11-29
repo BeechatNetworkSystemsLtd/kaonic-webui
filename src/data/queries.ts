@@ -150,6 +150,15 @@ export const useSystemReport = () => useMutation({ mutationFn: api.system.report
 export const useEventLog = () => useMutation({ mutationFn: () => api.system.logs(100) });
 export const useDownloadLogs = () => useMutation({ mutationFn: api.system.downloadLogs });
 
+/** The telemetry recording, read every 2 s while it runs. */
+export const useTelemetry = () =>
+  useQuery({ queryKey: ['telemetry'], queryFn: api.system.telemetry, refetchInterval: (query) => (query.state.data?.state === 'recording' ? 2000 : false) });
+export function useSetTelemetry() {
+  const client = useQueryClient();
+  return useMutation({ mutationFn: (on: boolean) => api.system.setTelemetry(on), onSuccess: (telemetry) => client.setQueryData(['telemetry'], telemetry) });
+}
+export const useDownloadTelemetry = () => useMutation({ mutationFn: api.system.downloadTelemetry });
+
 /* ── boot slots and kernel install ── */
 
 export const useBoot = () => useQuery({ queryKey: keys.boot, queryFn: () => api.system.boot() });

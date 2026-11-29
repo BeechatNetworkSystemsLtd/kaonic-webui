@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
+import { Download } from 'lucide-react';
 import { errorMessage } from '@/api';
-import { useAuthState, useDevice, useDownloadLogs, useEventLog, useFactoryReset, useMetrics, useReboot, useSystemReport } from '@/data/queries';
+import { useAuthState, useDevice, useDownloadLogs, useDownloadTelemetry, useEventLog, useFactoryReset, useMetrics, useReboot, useSetTelemetry, useSystemReport, useTelemetry } from '@/data/queries';
 import { fileStamp, saveFile } from '@/lib/download';
-import { formatDuration, formatMegabytes } from '@/lib/format';
+import { formatBytes, formatDuration, formatMegabytes } from '@/lib/format';
 import { Page, PanelGrid } from '@/shell/Page';
 import { Button, Dialog, Field, Input, KeyValues, LoadError, Meter, Notice, Panel, Skeleton } from '@/ui';
 import { SoftwarePanel } from './SoftwarePanel';
@@ -119,6 +120,56 @@ function SystemData() {
       {copied === 'copied' ? <Notice>Copied. Paste it into your message.</Notice> : null}
       {copied && copied !== 'copied' ? <Notice tone="danger">{copied}</Notice> : null}
       <Logs />
+      <TelemetryRow />
+    </>
+  );
+}
+
+function TelemetryRow() {
+  const telemetry = useTelemetry();
+  const set = useSetTelemetry();
+  const download = useDownloadTelemetry();
+  const device = useDevice();
+  const state = telemetry.data;
+  const recording = state?.state === 'recording';
+  async function onDownload() {
+    const blob = await download.mutateAsync();
+    saveFile(blob, `kaonic-telemetry-${device.data?.codename ?? 'device'}-${fileStamp(Date.now())}.ktl`);
+  }
+  const summary = !state
+    ? null
+    : recording
+      ? `Recording for ${formatDuration(state.elapsedSecs)}: ${formatBytes(state.bytes)}, ${state.records} records. Stops by itself after ${Math.round(state.maxSecs / 60)} min.`
+      : state.state === 'stopped'
+        ? `Recorded ${formatBytes(state.bytes)}, ${state.records} records${state.reason && state.reason !== 'stopped' ? ` (ended: ${state.reason})` : ''}. Kept until the next recording or a restart.`
+        : null;
+  return (
+    <>
+      <div className={styles.action}>
+        <div>
+          <p className={styles.serviceName}>Telemetry</p>
+          <p className={styles.unit}>
+            Records every radio frame and packet, push-to-talk and the state of this device into one file for analysis. Held in memory: gone after a restart.
+          </p>
+        </div>
+        <div className={styles.buttons}>
+          <Button variant={recording ? 'danger' : 'default'} busy={set.isPending} disabled={!state} onClick={() => set.mutate(!recording)}>
+            {recording ? 'Stop' : 'Start'}
+          </Button>
+          <Button
+            iconOnly
+            aria-label="Download the recording"
+            title="Download the recording"
+            busy={download.isPending}
+            disabled={!state || state.state === 'idle'}
+            onClick={() => void onDownload().catch(() => undefined)}
+          >
+            <Download aria-hidden />
+          </Button>
+        </div>
+      </div>
+      {summary ? <Notice tone={recording ? 'warn' : 'neutral'}>{summary}</Notice> : null}
+      {set.isError || download.isError ? <Notice tone="danger">{errorMessage(set.error ?? download.error)}</Notice> : null}
     </>
   );
 }
@@ -144,8 +195,8 @@ function Logs() {
           <Button busy={log.isPending} onClick={() => { setOpen(true); log.mutate(); }}>
             See logs
           </Button>
-          <Button busy={download.isPending} onClick={() => void onDownload().catch(() => undefined)}>
-            Download logs
+          <Button iconOnly aria-label="Download logs" title="Download logs" busy={download.isPending} onClick={() => void onDownload().catch(() => undefined)}>
+            <Download aria-hidden />
           </Button>
         </div>
       </div>

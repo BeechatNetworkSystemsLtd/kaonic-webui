@@ -1,6 +1,6 @@
 import type { HubApi } from '../client';
 import { ApiError } from '../errors';
-import type { DeviceTime, HubEvents, HubTopic, NodeJob, PackageUpload, Peer, PttKeyResult, WifiScanEntry } from '../types';
+import type { DeviceTime, HubEvents, HubTopic, NodeJob, PackageUpload, Peer, PttKeyResult, Telemetry, WifiScanEntry } from '../types';
 import {
   fromRadioConfig,
   fromAdminSecret,
@@ -222,6 +222,30 @@ interface WireDeviceTime {
 
 const toDeviceTime = (wire: WireDeviceTime): DeviceTime => ({ nowMs: wire.now_ms, valid: wire.valid, source: wire.source });
 
+interface WireTelemetry {
+  state: 'idle' | 'recording' | 'stopped';
+  started_ts_ms: number | null;
+  stopped_ts_ms: number | null;
+  elapsed_secs: number;
+  bytes: number;
+  records: number;
+  reason: string | null;
+  max_secs: number;
+  max_bytes: number;
+}
+
+const toTelemetry = (wire: WireTelemetry): Telemetry => ({
+  state: wire.state,
+  startedTs: wire.started_ts_ms,
+  stoppedTs: wire.stopped_ts_ms,
+  elapsedSecs: wire.elapsed_secs,
+  bytes: wire.bytes,
+  records: wire.records,
+  reason: wire.reason,
+  maxSecs: wire.max_secs,
+  maxBytes: wire.max_bytes,
+});
+
 export function createHttpApi(options: HttpApiOptions = {}): HubApi {
   const transport: Transport = createTransport({ fetch: options.fetch });
   const stream = createEventStream({ url: options.eventsUrl ?? defaultEventsUrl, WebSocket: options.WebSocket });
@@ -390,6 +414,9 @@ export function createHttpApi(options: HttpApiOptions = {}): HubApi {
       report: async () => (await transport.download('/system/report')).text(),
       logs: async (lines = 100) => (await get<{ lines: string[] }>(`/system/logs?lines=${lines}`)).lines,
       downloadLogs: () => transport.download('/system/logs/download'),
+      telemetry: async () => toTelemetry(await get<WireTelemetry>('/system/telemetry')),
+      setTelemetry: async (on) => toTelemetry(await write<WireTelemetry>('POST', `/system/telemetry/${on ? 'start' : 'stop'}`)),
+      downloadTelemetry: () => transport.download('/system/telemetry/download'),
       time: async () => toDeviceTime(await get<WireDeviceTime>('/system/time')),
       setTime: async (nowMs) => toDeviceTime(await write<WireDeviceTime>('PUT', '/system/time', { now_ms: Math.round(nowMs) })),
       syncTime: async () => {

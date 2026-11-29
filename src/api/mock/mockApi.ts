@@ -5,6 +5,7 @@ import type { ConnectionState, HubApi } from '../client';
 import { ApiError } from '../errors';
 import type {
   AdminSecret,
+  Telemetry,
   CoreProgramId,
   BootMode,
   BootSlotId,
@@ -743,6 +744,13 @@ export function createMockApi(options: MockOptions = {}): HubApi {
   /** Numbers frames like the hub does. */
   let frameSeq = 0;
 
+  let telemetry: Telemetry = { state: 'idle', startedTs: null, stoppedTs: null, elapsedSecs: 0, bytes: 0, records: 0, reason: null, maxSecs: 1800, maxBytes: 48 * 1024 * 1024 };
+  function telemetryNow(): Telemetry {
+    if (telemetry.state !== 'recording' || telemetry.startedTs === null) return telemetry;
+    const secs = (Date.now() - telemetry.startedTs) / 1000;
+    return { ...telemetry, elapsedSecs: Math.round(secs), bytes: 8 + Math.round(secs * 14_000), records: Math.round(secs * 30) };
+  }
+
   /** A burst of frames for the bands that are on: mostly heard from peers, some sent by us. */
   function frames(sinceMs: number): RadioFrame[] {
     const out: RadioFrame[] = [];
@@ -1294,6 +1302,16 @@ export function createMockApi(options: MockOptions = {}): HubApi {
         Array.from({ length: Math.min(lines, 12) }, (_, index) => `2026-11-29 18:${String(10 + index).padStart(2, '0')}:00 UTC ptt-key    mock event ${index + 1}`),
       ),
       downloadLogs: authed(() => new Blob(['Kaonic system report (mock)\n\nEvent log\n'])),
+      telemetry: authed(() => telemetryNow()),
+      setTelemetry: authed((on: boolean) => {
+        telemetry = on
+          ? { state: 'recording', startedTs: Date.now(), stoppedTs: null, elapsedSecs: 0, bytes: 8, records: 0, reason: null, maxSecs: 1800, maxBytes: 48 * 1024 * 1024 }
+          : telemetry.state === 'recording'
+            ? { ...telemetryNow(), state: 'stopped', stoppedTs: Date.now(), reason: 'stopped' }
+            : telemetry;
+        return telemetryNow();
+      }),
+      downloadTelemetry: authed(() => new Blob(['KTL1\u0001\u0000\u0000\u0000'])),
       report: authed(() =>
         [
           'Kaonic system report',
