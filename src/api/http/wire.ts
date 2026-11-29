@@ -50,6 +50,8 @@ export interface WireDevice {
   radio_modules: number;
   /** Absent from hubs older than the field. */
   is_admin?: boolean;
+  /** Older hubs send none. */
+  ptt_key?: { epoch: number; fingerprint: string } | null;
 }
 
 export interface WireBattery {

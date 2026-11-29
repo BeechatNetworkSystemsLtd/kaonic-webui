@@ -67,6 +67,9 @@ function DeviceCard() {
               ['Identity', <span className="mono" title={device.data.identityHash}>{shortHash(device.data.identityHash)}</span>],
               ['Uptime', <span className="num">{formatDuration(device.data.uptimeSecs)}</span>],
               ['Hub', device.data.versions.hub],
+              ...(device.data.pttKey
+                ? [['Group key', <span className="mono" title={`Push-to-talk group key, epoch ${device.data.pttKey.epoch}: the same on every node once in sync`}>{`${device.data.pttKey.epoch}·${device.data.pttKey.fingerprint}`}</span>] as [string, React.ReactNode]]
+                : []),
             ]}
           />
         </>

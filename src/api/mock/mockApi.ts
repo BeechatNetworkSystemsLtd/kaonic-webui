@@ -1267,6 +1267,7 @@ export function createMockApi(options: MockOptions = {}): HubApi {
         uptimeSecs: uptimeSecs(),
         radioModules: 2,
         isAdmin: (persisted!.mode ?? 'admin') === 'admin',
+        pttKey: { epoch: 1, fingerprint: '3fa29c01' },
       })),
       reboot: authed(() => void setTimeout(() => os.rebooted(), 3000)),
       factoryReset: authed((password: string) => {

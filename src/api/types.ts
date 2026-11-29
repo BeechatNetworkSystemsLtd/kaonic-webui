@@ -68,6 +68,8 @@ export interface Device {
   radioModules: number;
   /** This device is the Kaonic Admin of its network. */
   isAdmin: boolean;
+  /** The push-to-talk group key it holds: equal on every node of a network once in sync. Null before provisioning. */
+  pttKey: { epoch: number; fingerprint: string } | null;
 }
 
 export interface SystemMetrics {

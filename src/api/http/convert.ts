@@ -145,6 +145,7 @@ export const toDevice = (wire: WireDevice): Device => ({
   uptimeSecs: wire.uptime_secs,
   radioModules: wire.radio_modules,
   isAdmin: wire.is_admin ?? false,
+  pttKey: wire.ptt_key ?? null,
 });
 
 const toBattery = (wire: WireBattery | null): Battery | null => (wire ? { percent: wire.percent, charging: wire.charging } : null);
