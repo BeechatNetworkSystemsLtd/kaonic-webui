@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RadioFrame } from '@/api';
-import { byKind, byPeer, createAnalyserHistory, matches, NO_FILTER, peerChoices, sizeHistogram, totals, type AnalyserInput } from './frameAnalysis';
+import { byKind, byPeer, createAnalyserHistory, framesFile, frameStep, matches, NO_FILTER, peerChoices, sizeHistogram, totals, type AnalyserInput } from './frameAnalysis';
 
 let seq = 0;
 const frame = (patch: Partial<RadioFrame> = {}): RadioFrame => ({
@@ -20,6 +20,9 @@ const frame = (patch: Partial<RadioFrame> = {}): RadioFrame => ({
   packetLen: 100,
   peerId: 'a'.repeat(32),
   peer: 'bench001',
+  linkId: null,
+  linkPurpose: null,
+  step: null,
   ...patch,
 });
 
@@ -118,5 +121,33 @@ describe('breakdowns', () => {
       { id: 'a'.repeat(32), name: 'bench001' },
       { id: 'b'.repeat(32), name: 'bench002' },
     ]);
+  });
+});
+
+describe('setup filter and steps', () => {
+  const provisioning = frame({ linkId: 'c'.repeat(32), linkPurpose: 'provisioning', step: 'Provisioning: certificate request' });
+  const handshake = frame({ linkId: 'e'.repeat(32), linkPurpose: 'handshake', step: 'Handshake: AUTH' });
+  const secure = frame({ linkId: 'f'.repeat(32), linkPurpose: 'secure' });
+  const announce = frame({ kind: 'announce' });
+  const all = [provisioning, handshake, secure, announce];
+
+  it('keeps only links being set up', () => {
+    expect(all.filter((each) => matches(each, NO_FILTER))).toEqual(all);
+    expect(all.filter((each) => matches(each, { ...NO_FILTER, setup: true }))).toEqual([provisioning, handshake]);
+  });
+
+  it('names a frame by its step, else by its kind', () => {
+    expect(frameStep(handshake)).toBe('Handshake: AUTH');
+    expect(frameStep(secure)).toBe('Service data');
+    expect(frameStep(announce)).toBe('Announce');
+  });
+
+  it('saves the frames with the device and the filters', () => {
+    const saved = JSON.parse(framesFile([provisioning], { ...NO_FILTER, setup: true }, { codename: 'oau2zt23' }, Date.UTC(2026, 10, 29)));
+    expect(saved.format).toBe('kaonic-radio-frames/1');
+    expect(saved.saved_at).toBe('2026-11-29T00:00:00.000Z');
+    expect(saved.device.codename).toBe('oau2zt23');
+    expect(saved.filter.setup).toBe(true);
+    expect(saved.frames[0].step).toBe('Provisioning: certificate request');
   });
 });

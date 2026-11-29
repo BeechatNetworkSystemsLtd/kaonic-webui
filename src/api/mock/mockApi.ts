@@ -762,6 +762,7 @@ export function createMockApi(options: MockOptions = {}): HubApi {
         // Link traffic is addressed to a link id, which says nothing about the node.
         const destinationType = !complete ? null : kind === 'proof' || (kind === 'data' && Math.random() < 0.5) ? 'link' : 'single';
         const known = complete && destinationType === 'single';
+        const destination = !complete ? null : destinationType === 'link' ? linkIds[Math.floor(Math.random() * linkIds.length)]! : destinationOf(sender?.id ?? '0');
         out.push({
           seq: ++frameSeq,
           ts: now - Math.floor(Math.random() * sinceMs),
@@ -774,11 +775,14 @@ export function createMockApi(options: MockOptions = {}): HubApi {
           durationMs: 30 + len * 0.25,
           kind,
           hops: complete ? (sent ? 0 : Math.max(0, (sender?.hops ?? 1) - 1)) : null,
-          destination: !complete ? null : destinationType === 'link' ? linkIds[Math.floor(Math.random() * linkIds.length)]! : destinationOf(sender?.id ?? '0'),
+          destination,
           destinationType,
           packetLen: complete ? len + (Math.random() < 0.2 ? 1200 : 0) : null,
           peerId: known ? (sender?.id ?? null) : null,
           peer: known ? (sender?.codename ?? null) : null,
+          linkId: destinationType === 'link' ? destination : null,
+          linkPurpose: destinationType === 'link' ? (Math.random() < 0.15 ? 'handshake' : 'secure') : null,
+          step: kind === 'link_request' ? 'Link request' : kind === 'proof' && destinationType === 'link' ? 'Link proof' : null,
         });
         recordFrame(band.id, sent, len, kind);
       }

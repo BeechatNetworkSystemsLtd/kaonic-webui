@@ -1,4 +1,4 @@
-import type { BandId, FrameKind, RadioFrame } from '@/api';
+import type { BandId, FrameKind, LinkPurpose, RadioFrame } from '@/api';
 import { hubNow } from '@/lib/hubClock';
 import { createSharedBuffer, type SharedBuffer } from '@/lib/sharedBuffer';
 
@@ -48,9 +48,11 @@ export interface FrameFilter {
   kind: FrameKind | 'all';
   /** A peer id, `unattributed` for frames no node could be named for, or `all`. */
   peer: string;
+  /** Only frames of links being set up: provisioning and handshakes. */
+  setup: boolean;
 }
 
-export const NO_FILTER: FrameFilter = { band: 'all', direction: 'all', kind: 'all', peer: 'all' };
+export const NO_FILTER: FrameFilter = { band: 'all', direction: 'all', kind: 'all', peer: 'all', setup: false };
 
 export const UNATTRIBUTED = 'unattributed';
 
@@ -59,7 +61,36 @@ export function matches(frame: RadioFrame, filter: FrameFilter): boolean {
   if (filter.direction !== 'all' && frame.direction !== filter.direction) return false;
   if (filter.kind !== 'all' && frame.kind !== filter.kind) return false;
   if (filter.peer !== 'all' && (frame.peerId ?? UNATTRIBUTED) !== filter.peer) return false;
+  if (filter.setup && frame.linkPurpose !== 'provisioning' && frame.linkPurpose !== 'handshake') return false;
   return true;
+}
+
+/** What a frame did, in a word or two: the step when the hub named it, else its kind. */
+export function frameStep(frame: RadioFrame): string {
+  if (frame.step) return frame.step;
+  if (frame.kind === 'data' && frame.linkPurpose === 'secure') return 'Service data';
+  return KIND_NAMES[frame.kind];
+}
+
+/* ── links ── */
+
+export const PURPOSE_NAMES: Record<LinkPurpose, string> = {
+  provisioning: 'Provisioning',
+  handshake: 'Handshake',
+  secure: 'Secure link',
+};
+
+export const PURPOSE_HINTS: Record<LinkPurpose, string> = {
+  provisioning: 'The Kaonic Admin setting up a node that waits to join.',
+  handshake: 'Two nodes proving who they are before their secure link carries traffic.',
+  secure: 'A secure link both nodes accepted.',
+};
+
+/* ── saving ── */
+
+/** The frames as a file to share for debugging: what the device is, the filters, and each frame. */
+export function framesFile(frames: readonly RadioFrame[], filter: FrameFilter, device: unknown, savedAt: number): string {
+  return JSON.stringify({ format: 'kaonic-radio-frames/1', saved_at: new Date(savedAt).toISOString(), device, filter, frames }, null, 1);
 }
 
 /* ── naming ── */

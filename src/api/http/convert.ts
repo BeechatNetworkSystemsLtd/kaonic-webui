@@ -370,6 +370,9 @@ export const toFrame = (wire: WireRadioFrame): RadioFrame => ({
   packetLen: wire.packet_len,
   peerId: wire.peer_id,
   peer: wire.peer_codename,
+  linkId: wire.link_id ?? null,
+  linkPurpose: wire.link_purpose ?? null,
+  step: wire.step ?? null,
 });
 
 export const toBandStats = (wire: WireRadioBandStats): RadioBandStats => ({

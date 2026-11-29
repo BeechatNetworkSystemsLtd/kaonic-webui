@@ -459,7 +459,16 @@ export interface RadioFrame {
   peerId: string | null;
   /** Codename of that peer. */
   peer: string | null;
+  /** The link the packet opens or travels on. */
+  linkId: string | null;
+  /** What that link was for when the frame went or came, if this device knows. */
+  linkPurpose: LinkPurpose | null;
+  /** What the frame did, when the hub knows: `Link proof`, `Handshake: AUTH`, `Provisioning: …`. */
+  step: string | null;
 }
+
+/** Provisioning: the admin taking a node. Handshake: a secure link before both sides accepted each other. Secure: after. */
+export type LinkPurpose = 'provisioning' | 'handshake' | 'secure';
 
 /**
  * A packet goes on the air as one to three frames. The frame that completes a

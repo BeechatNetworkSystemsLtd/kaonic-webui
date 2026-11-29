@@ -218,6 +218,10 @@ export interface WireRadioFrame {
   packet_len: number | null;
   peer_id: Hash | null;
   peer_codename: string | null;
+  /** Older hubs send neither. */
+  link_id?: Hash | null;
+  link_purpose?: 'provisioning' | 'handshake' | 'secure' | null;
+  step?: string | null;
 }
 
 /** `GET /radio/bands/{band}/test` answers `{ running: false }` alone when no test has run. */

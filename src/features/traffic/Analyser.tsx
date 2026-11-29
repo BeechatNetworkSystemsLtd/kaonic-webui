@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Pause, Play } from 'lucide-react';
-import type { BandId, FrameKind, RadioFrame } from '@/api';
+import { Download, Pause, Play } from 'lucide-react';
+import type { BandId, FrameKind, LinkPurpose, RadioFrame } from '@/api';
+import { useDevice } from '@/data/queries';
+import { fileStamp, saveFile } from '@/lib/download';
 import { BAND_IDS, BAND_NAMES } from '@/features/radio/bands';
 import { formatBytes, formatClock, formatFrequency, shortHash } from '@/lib/format';
 import { Badge, Button, Dialog, EmptyState, Field, KeyValues, Panel, Select, type Tone } from '@/ui';
@@ -8,11 +10,15 @@ import {
   byKind,
   byPeer,
   FRAME_KINDS,
+  framesFile,
+  frameStep,
   KIND_HINTS,
   KIND_NAMES,
   matches,
   NO_FILTER,
   peerChoices,
+  PURPOSE_HINTS,
+  PURPOSE_NAMES,
   sizeHistogram,
   totals,
   UNATTRIBUTED,
@@ -27,6 +33,8 @@ const SHOWN_ROWS = 200;
 /** Nodes listed in the breakdown before "show all". */
 const SHOWN_NODES = 8;
 
+const PURPOSE_TONE: Record<LinkPurpose, Tone> = { provisioning: 'warn', handshake: 'accent', secure: 'ok' };
+
 const KIND_TONE: Record<FrameKind, Tone> = {
   data: 'neutral',
   announce: 'accent',
@@ -40,6 +48,7 @@ const KIND_TONE: Record<FrameKind, Tone> = {
 function frameNode(frame: RadioFrame): string {
   if (frame.peer) return frame.peer;
   if (frame.peerId) return shortHash(frame.peerId);
+  if (frame.linkId) return `Link ${shortHash(frame.linkId)}`;
   if (frame.destinationType === 'link' && frame.destination) return `Link ${shortHash(frame.destination)}`;
   if (frame.destination) return shortHash(frame.destination);
   return '–';
@@ -62,15 +71,28 @@ export function Analyser() {
   const sum = useMemo(() => totals(shown), [shown]);
   const filtered = filter !== NO_FILTER;
   const set = <K extends keyof FrameFilter>(key: K, value: FrameFilter[K]) => setFilter((current) => ({ ...current, [key]: value }));
+  const device = useDevice();
+  const saveShown = () => {
+    const now = Date.now();
+    const info = device.data ? { codename: device.data.codename, identity: device.data.identityHash, serial: device.data.serial, model: device.data.model, hub: device.data.versions.hub } : null;
+    const name = `kaonic-frames-${device.data?.codename ?? 'device'}-${fileStamp(now)}.json`;
+    saveFile(new Blob([framesFile(shown, filter, info, now)], { type: 'application/json' }), name);
+  };
 
   return (
     <Panel
       title="Traffic analyser"
       actions={
-        <Button size="small" onClick={() => setPaused(paused ? null : live)} aria-pressed={paused !== null}>
-          {paused ? <Play aria-hidden /> : <Pause aria-hidden />}
-          {paused ? 'Resume' : 'Pause'}
-        </Button>
+        <>
+          <Button size="small" variant="ghost" onClick={saveShown} disabled={shown.length === 0} title="Save the frames shown, with their filters, as a JSON file">
+            <Download aria-hidden />
+            Save {shown.length} {shown.length === 1 ? 'frame' : 'frames'}
+          </Button>
+          <Button size="small" onClick={() => setPaused(paused ? null : live)} aria-pressed={paused !== null}>
+            {paused ? <Play aria-hidden /> : <Pause aria-hidden />}
+            {paused ? 'Resume' : 'Pause'}
+          </Button>
+        </>
       }
     >
       <div className={styles.analyser}>
@@ -121,6 +143,16 @@ export function Analyser() {
               </Select>
             )}
           </Field>
+          <Button
+            size="small"
+            variant={filter.setup ? 'primary' : 'ghost'}
+            aria-pressed={filter.setup}
+            onClick={() => set('setup', !filter.setup)}
+            title="Only links being set up: provisioning and handshakes"
+            className={styles.clear}
+          >
+            Setup only
+          </Button>
           {filtered ? (
             <Button size="small" variant="ghost" onClick={() => setFilter(NO_FILTER)} className={styles.clear}>
               Clear filters
@@ -291,7 +323,13 @@ function FrameTable({ frames, onSelect }: { frames: readonly RadioFrame[]; onSel
                 <td>{BAND_NAMES[frame.band].replace('Radio ', '')}</td>
                 <td>{frame.direction === 'rx' ? '↓ In' : '↑ Out'}</td>
                 <td>
-                  <Badge tone={KIND_TONE[frame.kind]}>{KIND_NAMES[frame.kind]}</Badge>
+                  <Badge tone={KIND_TONE[frame.kind]}>{frameStep(frame)}</Badge>
+                  {frame.linkPurpose && frame.linkPurpose !== 'secure' ? (
+                    <>
+                      {' '}
+                      <Badge tone={PURPOSE_TONE[frame.linkPurpose]}>{PURPOSE_NAMES[frame.linkPurpose]}</Badge>
+                    </>
+                  ) : null}
                 </td>
                 <td title={frame.peerId ?? frame.destination ?? undefined}>{frameNode(frame)}</td>
                 <td className={`${styles.number} num`}>{frame.hops ?? '–'}</td>
@@ -311,7 +349,7 @@ const DESTINATION_TYPES = { single: 'A node', group: 'A group', plain: 'Anyone (
 
 function FrameDetails({ frame, onClose }: { frame: RadioFrame; onClose: () => void }) {
   return (
-    <Dialog title={`${KIND_NAMES[frame.kind]} frame, ${frame.direction === 'rx' ? 'received' : 'sent'}`} onClose={onClose}>
+    <Dialog title={`${frameStep(frame)}, ${frame.direction === 'rx' ? 'received' : 'sent'}`} onClose={onClose}>
       <p className={styles.muted}>{KIND_HINTS[frame.kind]}</p>
       <KeyValues
         rows={[
@@ -324,6 +362,8 @@ function FrameDetails({ frame, onClose }: { frame: RadioFrame; onClose: () => vo
           ['Hops', <span key="hops" className="num">{frame.hops ?? '–'}</span>],
           ['Addressed to', frame.destinationType ? DESTINATION_TYPES[frame.destinationType] : '–'],
           ['Destination', <code key="dest" className={styles.hash}>{frame.destination ?? '–'}</code>],
+          ['Link', frame.linkId ? <code key="link" className={styles.hash}>{frame.linkId}</code> : '–'],
+          ['Link for', frame.linkPurpose ? <span key="purpose" title={PURPOSE_HINTS[frame.linkPurpose]}>{PURPOSE_NAMES[frame.linkPurpose]}</span> : 'Not known'],
           ['Node', frame.peerId ? <span key="node">{frame.peer ?? 'Unnamed'} <code className={styles.hash}>{frame.peerId}</code></span> : 'Not known'],
         ]}
       />

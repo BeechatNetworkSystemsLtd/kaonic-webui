@@ -20,6 +20,9 @@ const frame = (ts: number): RadioFrame => ({
   packetLen: 100,
   peerId: null,
   peer: null,
+  linkId: null,
+  linkPurpose: null,
+  step: null,
 });
 
 describe('frame history', () => {

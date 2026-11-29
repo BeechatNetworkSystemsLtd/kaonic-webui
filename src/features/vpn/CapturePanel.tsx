@@ -2,6 +2,7 @@ import { useDeferredValue, useMemo, useState, type FormEvent } from 'react';
 import { Download, Play, Square, Trash2 } from 'lucide-react';
 import { api, validationFields, type VpnCapture } from '@/api';
 import { useStartVpnCapture, useStopVpnCapture, useVpnCapture } from '@/data/queries';
+import { fileStamp, saveFile as save } from '@/lib/download';
 import { formatBytes, formatCount, formatDuration } from '@/lib/format';
 import { Badge, Button, EmptyState, Field, FormError, Input, LoadError, Notice, Panel, Segmented, Skeleton, Status, Switch } from '@/ui';
 import { checkFilter, compileFilter } from './filter';
@@ -13,18 +14,6 @@ import styles from './VpnPage.module.css';
 
 const EXAMPLES = ['tcp', 'udp.port == 53', 'icmp', 'verdict == dropped', 'tcp.flags.syn == 1'];
 
-function save(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
-
-const fileStamp = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace(/[:T]/g, '-');
 
 /** The tunnel packet capture, Wireshark style. Admin sessions only. */
 export function CapturePanel({ admin }: { admin: boolean }) {
