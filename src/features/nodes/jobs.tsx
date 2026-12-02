@@ -42,13 +42,15 @@ export function JobStatus({ job, compact }: { job: NodeJob; compact?: boolean })
   const gradual = job.state === 'running' && job.kind === 'update';
   const text = compact ? `${SHORT[job.kind][job.state]}${gradual ? ` ${percent}%` : ''}` : `${job.detail}${gradual ? `, ${percent}%` : ''}`;
   return (
-    <span className={styles.job} title={compact ? `${JOB_NAMES[job.kind]}: ${job.detail}` : undefined}>
-      <Status tone={TONE[job.state]}>{text}</Status>
-      {job.state === 'running' ? (
-        <span className={styles.track} role="progressbar" aria-label={JOB_NAMES[job.kind]} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-          <span className={styles.fill} style={{ width: `${percent}%` }} />
-        </span>
-      ) : null}
+    <span className={styles.job} data-full={compact ? undefined : true} title={compact ? `${JOB_NAMES[job.kind]}: ${job.detail}` : undefined}>
+      <span className={styles.main}>
+        <Status tone={TONE[job.state]}>{text}</Status>
+        {job.state === 'running' ? (
+          <span className={styles.track} role="progressbar" aria-label={JOB_NAMES[job.kind]} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+            <span className={styles.fill} style={{ width: `${percent}%` }} />
+          </span>
+        ) : null}
+      </span>
       {stoppable ? (
         <Button
           size="small"

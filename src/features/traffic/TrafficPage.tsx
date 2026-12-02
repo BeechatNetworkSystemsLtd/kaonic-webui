@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Page } from '@/shell/Page';
 import { Segmented } from '@/ui';
+import { AdaptationPanel } from './AdaptationPanel';
 import { Analyser } from './Analyser';
 import { RadioStats } from './RadioStats';
 import { DEFAULT_TRAFFIC_RANGE, TRAFFIC_RANGES } from './TrafficChart';
@@ -18,6 +19,7 @@ export default function TrafficPage() {
     >
       <RadioStats windowMs={windowMs} />
       <VpnStats windowMs={windowMs} />
+      <AdaptationPanel />
       <Analyser />
     </Page>
   );

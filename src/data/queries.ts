@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useMutation, useMutationState, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
   api,
+  type Adaptation,
   type AdminSecret,
   type PhraseLength,
   type CoreProgramId,
@@ -372,7 +373,11 @@ export function useUpdateRadioBand() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, config }: { id: BandId; config: RadioConfig }) => api.radio.updateBand(id, config),
-    onSuccess: (updated) => replaceById<RadioBand>(client, keys.radio, updated),
+    onSuccess: (updated) => {
+      replaceById<RadioBand>(client, keys.radio, updated);
+      // Adaptation starts again from the new settings.
+      void client.invalidateQueries({ queryKey: ['adaptation'] });
+    },
   });
 }
 
@@ -443,6 +448,26 @@ export function useRadioStats() {
   useEffect(() => api.events.subscribe('radio', (stats) => client.setQueryData(keys.radioStats, stats)), [client]);
   return useQuery({ queryKey: keys.radioStats, queryFn: api.radio.stats, ...live });
 }
+
+/** Bands' adaptation and its last decisions: new decisions arrive live, the state is read every 10 s. */
+export function useAdaptation() {
+  const client = useQueryClient();
+  useEffect(
+    () =>
+      api.events.subscribe('adaptation', (entry) =>
+        client.setQueryData<Adaptation>(['adaptation'], (current) => {
+          if (!current || current.entries.some((known) => known.seq === entry.seq)) return current;
+          return { ...current, entries: [...current.entries, entry].slice(-current.kept) };
+        }),
+      ),
+    [client],
+  );
+  return useQuery({ queryKey: ['adaptation'], queryFn: api.radio.adaptation, refetchInterval: 10_000 });
+}
+
+/** The adapted values over time, read every 4 s while shown. */
+export const useAdaptationHistory = (enabled: boolean) =>
+  useQuery({ queryKey: ['adaptation', 'history'], queryFn: api.radio.adaptationHistory, enabled, refetchInterval: 4000 });
 
 /* ── VPN ── */
 

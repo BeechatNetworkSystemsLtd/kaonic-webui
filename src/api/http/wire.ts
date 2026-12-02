@@ -154,6 +154,73 @@ export interface WireRadioConfig {
   fcs?: boolean;
   cca?: { enabled: boolean; threshold_dbm: number; listen_us: number; retries: number; backoff_us: number };
   frontend?: { agc_map: number; agc_target: number; lna_bypass: boolean };
+  adaptation?: WireAdaptationConfig;
+}
+
+export interface WireAdaptationConfig {
+  enabled: boolean;
+  cca: { enabled: boolean; offset_db: number; max_dbm: number };
+  power: {
+    enabled: boolean;
+    min: number;
+    down_margin_db: number;
+    up_margin_db: number;
+    down_every_secs: number;
+    up_step: number;
+    watch_secs: number;
+    keep_mins: number;
+    alone_secs: number;
+  };
+  bypass: boolean;
+  max_changes_per_min: number;
+}
+
+export interface WireAdaptationEntry {
+  seq: number;
+  ts_ms: number;
+  band: WireBandId;
+  interface: string;
+  part: 'adaptation' | 'cca' | 'power' | 'bypass';
+  outcome: 'changed' | 'held';
+  from: number | null;
+  to: number | null;
+  reason: string;
+  text: string;
+  peer?: string | null;
+  inputs: {
+    noise_floor_dbm: number | null;
+    readings: number;
+    last_ed_dbm: number | null;
+    dropped_pct: number | null;
+    heard_frames: number | null;
+    boost_db: number;
+    cap_dbm: number | null;
+    neighbours?: number;
+    margin_db?: number | null;
+  };
+}
+
+export interface WireAdaptationValues {
+  tx_power: number;
+  cca_threshold_dbm: number;
+  lna_bypass: boolean;
+}
+
+export interface WireAdaptation {
+  bands: {
+    band: WireBandId;
+    interface: string;
+    enabled: boolean;
+    configured: WireAdaptationValues;
+    now: WireAdaptationValues;
+    noise_floor_dbm: number | null;
+    readings: number;
+    boost_db: number;
+    can_bypass: boolean;
+    legal_cca_max_dbm: number | null;
+  }[];
+  entries: WireAdaptationEntry[];
+  kept: number;
 }
 
 export interface WireSwitchNode {
@@ -658,4 +725,19 @@ export interface WireEvent {
   type: string;
   ts_ms: number;
   data?: unknown;
+}
+
+export interface WireAdaptationHistory {
+  bands: {
+    band: WireBandId;
+    configured_tx_power: number;
+    configured_cca_threshold_dbm: number;
+    down_margin_db: number;
+    up_margin_db: number;
+    ts_ms: number[];
+    cca_threshold_dbm: number[];
+    noise_floor_dbm: (number | null)[];
+    tx_power: number[];
+    margin_db: (number | null)[];
+  }[];
 }

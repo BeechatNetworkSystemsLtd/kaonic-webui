@@ -39,6 +39,7 @@
 .jobs li {
   display: grid;
   gap: 2px;
+  min-width: 0;
 }
 .jobName {
   font-size: var(--text-sm);

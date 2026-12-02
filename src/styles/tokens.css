@@ -52,6 +52,9 @@
   --series-rx: #5aa9f5;
   /* Traffic that is neither sent nor received by this device. */
   --series-other: #b9bcc4;
+  /* Adaptation charts: a pair checked for the dark surface (lightness, colour-blind separation). */
+  --series-adapt-a: #c49316;
+  --series-adapt-b: #4a90e2;
 
   /* Type. System faces only: the device is offline and serves its own UI. */
   --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;

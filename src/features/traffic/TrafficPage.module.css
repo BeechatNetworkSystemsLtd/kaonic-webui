@@ -273,3 +273,90 @@
 .column:hover .columnFill {
   background: var(--text);
 }
+
+.adaptLog {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 420px;
+  overflow-y: auto;
+  font-size: 0.9em;
+}
+
+.adaptLog li + li {
+  border-top: 1px solid var(--line);
+}
+
+.adaptLog li[data-outcome='held'] {
+  color: var(--text-muted);
+}
+
+.adaptLog li[data-rollback] {
+  color: var(--danger);
+}
+
+.adaptRow {
+  display: grid;
+  grid-template-columns: 7.5em 8.5em 1fr auto;
+  gap: var(--s2);
+  align-items: baseline;
+  width: 100%;
+  padding: var(--s1) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.adaptInputs {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px var(--s3);
+  margin: 0 0 var(--s2) 7.5em;
+  color: var(--text-muted);
+}
+
+.adaptInputs dd {
+  margin: 0;
+}
+
+.adaptCharts {
+  display: grid;
+  gap: var(--s2);
+  margin-bottom: var(--s4);
+}
+
+.adaptChartsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+
+.adaptChartsTitle {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.adaptChartsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: var(--s4);
+}
+
+.adaptChartTitle {
+  margin: 0 0 var(--s1);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* The value now, beside the chart's name. */
+.adaptNow {
+  float: right;
+  color: var(--text);
+  font-weight: 600;
+}

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { validationFields, type RadioBand, type SwitchNode, type SwitchNodes } from '@/api';
 import { ShieldUser } from 'lucide-react';
-import { useAuthState, useCancelRadioSwitch, useDevice, usePeers, useRadioBands, useSetRadioBandFilter, useUpdateRadioBand, useUpdateRadioBandEverywhere } from '@/data/queries';
+import { useAdaptation, useAuthState, useCancelRadioSwitch, useDevice, usePeers, useRadioBands, useSetRadioBandFilter, useUpdateRadioBand, useUpdateRadioBandEverywhere } from '@/data/queries';
 import { formatFrequency } from '@/lib/format';
 import { DEFAULT_TRAFFIC_RANGE, TRAFFIC_RANGES, TrafficChart } from '@/features/traffic/TrafficChart';
 import { Page } from '@/shell/Page';
@@ -227,6 +227,10 @@ function SwitchProgressDialog({ band, changeId, onClose }: { band: RadioBand; ch
 }
 
 function BandForm({ band, onStarted }: { band: RadioBand; onStarted: (changeId: string | null) => void }) {
+  // What adaptation runs on this band now, while it adapts.
+  const adaptation = useAdaptation();
+  const adapted = adaptation.data?.bands.find((adapting) => adapting.band === band.id && adapting.enabled);
+  const running = adapted ? adapted.now : undefined;
   const draft = useRadioDraft(band.config, band);
   const update = useUpdateRadioBand();
   const everywhere = useUpdateRadioBandEverywhere();
@@ -255,7 +259,7 @@ function BandForm({ band, onStarted }: { band: RadioBand; onStarted: (changeId: 
   return (
     <>
       <form className={styles.form} onSubmit={onSubmit} noValidate>
-        <RadioConfigFields draft={draft} errors={fieldErrors} capabilities={band.capabilities ?? []} />
+        <RadioConfigFields draft={draft} errors={fieldErrors} capabilities={band.capabilities ?? []} running={running} />
         <BandFrontEnd band={band} centre={centreHz(draft.config)} canChange={isAdmin} />
 
         {mesh && draft.dirty ? (

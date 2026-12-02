@@ -1,4 +1,6 @@
 import type {
+  Adaptation,
+  AdaptationHistory,
   MicLevels,
   Telemetry,
   CoreProgramId,
@@ -239,6 +241,10 @@ export interface HubApi {
     setMeshRadio(module: ModuleIndex): Promise<{ interface: string; restarting: boolean }>;
     /** Every band's counters since the hub started. */
     stats(): Promise<RadioBandStats[]>;
+    /** Every band's adaptation and its last decisions (at most `kept`, oldest first). */
+    adaptation(): Promise<Adaptation>;
+    /** Each adapting band's values over the last 15 minutes. */
+    adaptationHistory(): Promise<AdaptationHistory[]>;
     /** The frames the hub still holds, oldest first: the analyser's start before the live feed. */
     frames(options?: { band?: BandId; limit?: number }): Promise<RadioFrame[]>;
   };

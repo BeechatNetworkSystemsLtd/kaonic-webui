@@ -282,6 +282,26 @@ export interface FrontendConfig {
   lnaBypass: boolean;
 }
 
+/** Adaptation of a band to its channel and neighbours. Saved with the band; what it changes is not. */
+export interface AdaptationConfig {
+  enabled: boolean;
+  cca: { enabled: boolean; offsetDb: number; maxDbm: number };
+  power: {
+    enabled: boolean;
+    min: number;
+    downMarginDb: number;
+    upMarginDb: number;
+    downEverySecs: number;
+    upStep: number;
+    watchSecs: number;
+    keepMins: number;
+    aloneSecs: number;
+  };
+  /** Let the transceiver bypass the external LNA on strong signals (boards with `auto_bypass`). */
+  bypass: boolean;
+  maxChangesPerMin: number;
+}
+
 export interface RadioConfig {
   frequencyHz: number;
   channelSpacingHz: number;
@@ -293,10 +313,11 @@ export interface RadioConfig {
   fcs?: boolean;
   cca?: CcaConfig;
   frontend?: FrontendConfig;
+  adaptation?: AdaptationConfig;
 }
 
 /** Optional settings a band offers on this hub. */
-export type RadioCapability = 'fcs' | 'cca' | 'frontend' | 'fsk' | 'qpsk' | 'off' | 'acceleration' | 'antenna' | 'bandwidth_filter';
+export type RadioCapability = 'fcs' | 'cca' | 'frontend' | 'fsk' | 'qpsk' | 'off' | 'acceleration' | 'antenna' | 'bandwidth_filter' | 'adaptation' | 'auto_bypass';
 
 /** A node taking part in a change of the mesh band on every node. */
 export interface SwitchNode {
@@ -1203,6 +1224,8 @@ export interface HubEvents {
   ptt: PttState;
   /** Push-to-talk loudness, 0..1, four times a second while someone talks. */
   pttLevel: number;
+  /** A band's adaptation decided something. */
+  adaptation: AdaptationEntry;
 }
 
 export type HubTopic = keyof HubEvents;
@@ -1364,4 +1387,79 @@ export interface Telemetry {
   reason: string | null;
   maxSecs: number;
   maxBytes: number;
+}
+
+/* ── adaptive radio ── */
+
+export type AdaptationPart = 'adaptation' | 'cca' | 'power' | 'bypass';
+
+/** One decision of a band's adaptation: a change made, or one held back and why. */
+export interface AdaptationEntry {
+  seq: number;
+  tsMs: number;
+  band: BandId;
+  interface: string;
+  part: AdaptationPart;
+  outcome: 'changed' | 'held';
+  from: number | null;
+  to: number | null;
+  /** e.g. `noise_floor`, `starved`, `recovered`, `budget`, `enabled`. */
+  reason: string;
+  text: string;
+  /** The neighbour it was about (TX power), its identity hash. */
+  peer: string | null;
+  inputs: {
+    noiseFloorDbm: number | null;
+    readings: number;
+    lastEdDbm: number | null;
+    droppedPct: number | null;
+    heardFrames: number | null;
+    boostDb: number;
+    capDbm: number | null;
+    /** Neighbours heard directly, and the weakest one's margin. */
+    neighbours: number;
+    marginDb: number | null;
+  };
+}
+
+export interface AdaptationValues {
+  txPower: number;
+  ccaThresholdDbm: number;
+  lnaBypass: boolean;
+}
+
+export interface AdaptationBand {
+  band: BandId;
+  interface: string;
+  enabled: boolean;
+  configured: AdaptationValues;
+  /** What the radio runs now. */
+  now: AdaptationValues;
+  noiseFloorDbm: number | null;
+  readings: number;
+  boostDb: number;
+  canBypass: boolean;
+  legalCcaMaxDbm: number | null;
+}
+
+export interface Adaptation {
+  bands: AdaptationBand[];
+  /** Oldest first, at most `kept`. */
+  entries: AdaptationEntry[];
+  kept: number;
+}
+
+/** One band's adapted values over the last 15 minutes, as columns, oldest first. */
+export interface AdaptationHistory {
+  band: BandId;
+  configuredTxPower: number;
+  configuredCcaThresholdDbm: number;
+  downMarginDb: number;
+  upMarginDb: number;
+  times: number[];
+  ccaThresholdDbm: number[];
+  noiseFloorDbm: (number | null)[];
+  txPower: number[];
+  /** The weakest neighbour's margin, when every neighbour had reported. */
+  marginDb: (number | null)[];
 }

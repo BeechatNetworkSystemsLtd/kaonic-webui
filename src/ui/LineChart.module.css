@@ -1,0 +1,44 @@
+.line {
+  stroke-width: 2;
+}
+/* A level the data is compared with: dashed, in the axis ink, behind the series. */
+.reference {
+  vector-effect: non-scaling-stroke;
+  stroke: var(--text-faint);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.key {
+  width: 12px;
+  height: 2px;
+  border-radius: 1px;
+}
+.dash {
+  width: 12px;
+  height: 0;
+  border-top: 1px dashed var(--text-faint);
+  flex: none;
+}
+
+/* Axis labels sit over the lines: a chip of the surface keeps them readable. */
+.tick {
+  padding: 0 3px;
+  margin-left: -3px;
+  border-radius: 3px;
+  background: var(--surface);
+}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { CcaConfig, FrontendConfig, Modulation, RadioCapability, RadioConfig, TxPowerMax } from '@/api';
+import type { AdaptationConfig, AdaptationValues, CcaConfig, FrontendConfig, Modulation, RadioCapability, RadioConfig, TxPowerMax } from '@/api';
 import { FSK_SYMBOL_RATES_KHZ, maxTxPower } from '@/api/radioLimits';
 import { formatFrequency } from '@/lib/format';
 import { Button, Field, Input, Select, Switch } from '@/ui';
@@ -26,6 +26,25 @@ const FSK_MODULATION_INDEX = [0.375, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const FSK_BT = [0.5, 1, 1.5, 2];
 const CCA_DEFAULT: CcaConfig = { enabled: true, thresholdDbm: -80, listenUs: 0, retries: 96, backoffUs: 500 };
 const FRONTEND_DEFAULT: FrontendConfig = { agcMap: 2, agcTarget: 3, lnaBypass: false };
+export const ADAPTATION_DEFAULT: AdaptationConfig = {
+  enabled: false,
+  cca: { enabled: true, offsetDb: 10, maxDbm: -65 },
+  power: { enabled: true, min: 5, downMarginDb: 20, upMarginDb: 12, downEverySecs: 30, upStep: 3, watchSecs: 60, keepMins: 10, aloneSecs: 30 },
+  bypass: true,
+  maxChangesPerMin: 6,
+};
+
+/** Numeric adaptation fields: where they live, their label and range. */
+const ADAPT_POWER_FIELDS: { key: keyof Omit<AdaptationConfig['power'], 'enabled'>; label: string; min: number; max: number }[] = [
+  { key: 'min', label: 'Lowest power', min: 0, max: 31 },
+  { key: 'upStep', label: 'Step up by', min: 1, max: 10 },
+  { key: 'downMarginDb', label: 'Step down above margin, dB', min: 1, max: 60 },
+  { key: 'upMarginDb', label: 'Step up below margin, dB', min: 0, max: 59 },
+  { key: 'downEverySecs', label: 'Step down at most every, s', min: 10, max: 600 },
+  { key: 'watchSecs', label: 'Watch after a change, s', min: 10, max: 600 },
+  { key: 'keepMins', label: 'Neighbour kept for, min', min: 1, max: 120 },
+  { key: 'aloneSecs', label: 'No neighbours: back to full after, s', min: 10, max: 600 },
+];
 
 /** The tunable limits of a band. */
 export interface FrequencyLimits {
@@ -72,6 +91,14 @@ export function draftProblems(config: RadioConfig, limits: FrequencyLimits): Rec
     if (config.cca.listenUs < 0 || config.cca.listenUs > 8064) problems['cca.listenUs'] = 'Use 0 to 8064 µs.';
     if (config.cca.retries < 0 || config.cca.retries > 255) problems['cca.retries'] = 'Use 0 to 255.';
     if (config.cca.backoffUs < 0 || config.cca.backoffUs > 2000) problems['cca.backoffUs'] = 'Use 0 to 2000 µs.';
+  }
+  const adapt = config.adaptation;
+  if (adapt) {
+    if (adapt.cca.offsetDb < 1 || adapt.cca.offsetDb > 30) problems['adaptation.cca.offset_db'] = 'Use 1 to 30 dB.';
+    if (adapt.cca.maxDbm < -95 || adapt.cca.maxDbm > 4) problems['adaptation.cca.max_dbm'] = 'Use −95 to 4 dBm.';
+    if (adapt.power.min > config.txPower) problems['adaptation.power.min'] = `Use at most the TX power (${config.txPower}).`;
+    if (adapt.power.upMarginDb >= adapt.power.downMarginDb) problems['adaptation.power.up_margin_db'] = 'Use less than the margin for stepping down.';
+    if (adapt.maxChangesPerMin < 1 || adapt.maxChangesPerMin > 60) problems['adaptation.max_changes_per_min'] = 'Use 1 to 60.';
   }
   return problems;
 }
@@ -122,9 +149,11 @@ interface RadioConfigFieldsProps {
   errors?: Readonly<Record<string, string>>;
   /** Optional settings this band offers (this device's own bands); none for other nodes. */
   capabilities?: readonly RadioCapability[];
+  /** What the radio runs now while adaptation changes it; absent otherwise. */
+  running?: AdaptationValues;
 }
 
-export function RadioConfigFields({ draft, errors = {}, capabilities = [] }: RadioConfigFieldsProps) {
+export function RadioConfigFields({ draft, errors = {}, capabilities = [], running }: RadioConfigFieldsProps) {
   const { config, frequencyMhz, frequencyValid, limits, patch, setFrequencyMhz } = draft.fields;
   const { modulation } = config;
   const frequencyRange = describeRanges(limits);
@@ -136,6 +165,14 @@ export function RadioConfigFields({ draft, errors = {}, capabilities = [] }: Rad
   const problems = draftProblems(draft.config, limits);
   const cca = config.cca ?? CCA_DEFAULT;
   const frontend = config.frontend ?? FRONTEND_DEFAULT;
+  const adapt = config.adaptation ?? ADAPTATION_DEFAULT;
+  // What adaptation runs is not set by hand while it does.
+  const adapting = can('adaptation') && adapt.enabled;
+  const thresholdAdapted = adapting && adapt.cca.enabled;
+  const bypassAdapted = adapting && adapt.bypass && can('auto_bypass');
+  const patchAdapt = (change: Partial<AdaptationConfig>) => patch({ adaptation: { ...adapt, ...change } });
+  const snake = (key: string) => key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+  const adaptError = (path: string) => errors[`adaptation.${path}`] ?? problems[`adaptation.${path}`];
 
   return (
     <>
@@ -290,8 +327,16 @@ export function RadioConfigFields({ draft, errors = {}, capabilities = [] }: Rad
             </Field>
           </div>
           <Field
-            label={`Transmit power: ${config.txPower} of ${maxTxPower(modulation, limits.txPowerMax)}`}
-            hint="Use the lowest power that keeps the link stable. The limit is set by this board, per modulation."
+            label={
+              running && running.txPower !== config.txPower
+                ? `Transmit power: ${config.txPower} of ${maxTxPower(modulation, limits.txPowerMax)} · now ${running.txPower}, set by adaptation`
+                : `Transmit power: ${config.txPower} of ${maxTxPower(modulation, limits.txPowerMax)}`
+            }
+            hint={
+              adapting && adapt.power.enabled
+                ? 'Adaptation lowers it as far as every neighbour allows; this is the most it uses.'
+                : 'Use the lowest power that keeps the link stable. The limit is set by this board, per modulation.'
+            }
             error={errors.txPower ?? problems.txPower}
           >
             {(control) => (
@@ -308,8 +353,15 @@ export function RadioConfigFields({ draft, errors = {}, capabilities = [] }: Rad
           </Field>
 
           {can('cca') || can('frontend') || can('fcs') ? (
-            <Button type="button" variant="ghost" size="small" onClick={() => setAdvanced((open) => !open)} aria-expanded={advanced}>
-              {advanced ? 'Hide advanced' : 'Advanced: listen before talk, receiver, FCS'}
+            <Button
+              type="button"
+              variant="ghost"
+              size="small"
+              title={`Listen before talk, receiver, ${can('adaptation') ? 'adaptation, ' : ''}frame check sequence`}
+              onClick={() => setAdvanced((open) => !open)}
+              aria-expanded={advanced}
+            >
+              {advanced ? 'Hide advanced settings' : 'Advanced settings'}
             </Button>
           ) : null}
 
@@ -318,9 +370,26 @@ export function RadioConfigFields({ draft, errors = {}, capabilities = [] }: Rad
               <legend>Listen before talk</legend>
               <Toggle label="Check the channel is free before sending" checked={cca.enabled} onChange={(enabled) => patch({ cca: { ...cca, enabled } })} />
               <div className={styles.pair}>
-                <Field label="Busy above, dBm" error={errors['cca.thresholdDbm'] ?? problems['cca.thresholdDbm']}>
+                <Field
+                  label="Busy above, dBm"
+                  hint={
+                    thresholdAdapted
+                      ? `${running ? `Now ${running.ccaThresholdDbm} dBm, set` : 'Set'} by adaptation, which starts from and falls back to this value.`
+                      : undefined
+                  }
+                  error={errors['cca.thresholdDbm'] ?? problems['cca.thresholdDbm']}
+                >
                   {(control) => (
-                    <Input {...control} className="num" type="number" min={-127} max={4} value={cca.thresholdDbm} onChange={(event) => patch({ cca: { ...cca, thresholdDbm: Number(event.target.value) } })} />
+                    <Input
+                      {...control}
+                      className="num"
+                      type="number"
+                      min={-127}
+                      max={4}
+                      disabled={thresholdAdapted}
+                      value={cca.thresholdDbm}
+                      onChange={(event) => patch({ cca: { ...cca, thresholdDbm: Number(event.target.value) } })}
+                    />
                   )}
                 </Field>
                 <Field label="Listen time, µs" hint="0: the modulation's own." error={errors['cca.listenUs'] ?? problems['cca.listenUs']}>
@@ -367,7 +436,63 @@ export function RadioConfigFields({ draft, errors = {}, capabilities = [] }: Rad
                   )}
                 </Field>
               </div>
-              <Toggle label="Bypass the external LNA" checked={frontend.lnaBypass} onChange={(lnaBypass) => patch({ frontend: { ...frontend, lnaBypass } })} />
+              <Toggle
+                label="Bypass the external LNA"
+                checked={bypassAdapted || frontend.lnaBypass}
+                disabled={bypassAdapted}
+                onChange={(lnaBypass) => patch({ frontend: { ...frontend, lnaBypass } })}
+              />
+              {bypassAdapted ? <p className={styles.hint}>Set by adaptation: the transceiver bypasses it on strong signals.</p> : null}
+            </fieldset>
+          ) : null}
+
+          {advanced && can('adaptation') ? (
+            <fieldset className={styles.group}>
+              <legend>Adaptive radio</legend>
+              <Toggle label="Adapt this band to its channel and neighbours" checked={adapt.enabled} onChange={(enabled) => patchAdapt({ enabled })} />
+              {adapt.enabled ? (
+                <>
+                  <p className={styles.hint}>Starts from the settings above, which are the most it uses. What it changes is not saved: a restart begins again from them.</p>
+                  <Toggle label="Adapt the busy threshold" checked={adapt.cca.enabled} onChange={(enabled) => patchAdapt({ cca: { ...adapt.cca, enabled } })} />
+                  {adapt.cca.enabled ? (
+                    <div className={styles.pair}>
+                      <Field label="Above the noise floor, dB" error={adaptError('cca.offset_db')}>
+                        {(control) => (
+                          <Input {...control} className="num" type="number" min={1} max={30} value={adapt.cca.offsetDb} onChange={(event) => patchAdapt({ cca: { ...adapt.cca, offsetDb: Number(event.target.value) } })} />
+                        )}
+                      </Field>
+                      <Field label="Highest threshold, dBm" hint="868 MHz bands stay at −79 dBm or below." error={adaptError('cca.max_dbm')}>
+                        {(control) => (
+                          <Input {...control} className="num" type="number" min={-95} max={4} value={adapt.cca.maxDbm} onChange={(event) => patchAdapt({ cca: { ...adapt.cca, maxDbm: Number(event.target.value) } })} />
+                        )}
+                      </Field>
+                    </div>
+                  ) : null}
+                  <Toggle label="Adapt the TX power" checked={adapt.power.enabled} onChange={(enabled) => patchAdapt({ power: { ...adapt.power, enabled } })} />
+                  {adapt.power.enabled ? (
+                    <div className={styles.pair}>
+                      {ADAPT_POWER_FIELDS.map(({ key, label, min, max }) => (
+                        <Field key={key} label={label} error={adaptError(`power.${snake(key)}`)}>
+                          {(control) => (
+                            <Input {...control} className="num" type="number" min={min} max={max} value={adapt.power[key]} onChange={(event) => patchAdapt({ power: { ...adapt.power, [key]: Number(event.target.value) } })} />
+                          )}
+                        </Field>
+                      ))}
+                    </div>
+                  ) : null}
+                  {can('auto_bypass') ? (
+                    <Toggle label="Bypass the external LNA on strong signals" checked={adapt.bypass} onChange={(bypass) => patchAdapt({ bypass })} />
+                  ) : null}
+                  <Field label="Changes at most per minute" error={adaptError('max_changes_per_min')}>
+                    {(control) => (
+                      <Input {...control} className="num" type="number" min={1} max={60} value={adapt.maxChangesPerMin} onChange={(event) => patchAdapt({ maxChangesPerMin: Number(event.target.value) })} />
+                    )}
+                  </Field>
+                  <Button type="button" variant="ghost" size="small" onClick={() => patchAdapt({ ...ADAPTATION_DEFAULT, enabled: true })}>
+                    Reset to defaults
+                  </Button>
+                </>
+              ) : null}
             </fieldset>
           ) : null}
 
@@ -381,11 +506,11 @@ export function RadioConfigFields({ draft, errors = {}, capabilities = [] }: Rad
 }
 
 /** A switch with its label beside it. */
-function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
+function Toggle({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
   return (
     <div className={styles.toggle}>
       <span>{label}</span>
-      <Switch label={label} checked={checked} onChange={onChange} />
+      <Switch label={label} checked={checked} onChange={onChange} disabled={disabled} />
     </div>
   );
 }

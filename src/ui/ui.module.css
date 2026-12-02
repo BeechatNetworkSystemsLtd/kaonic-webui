@@ -210,6 +210,13 @@
   /* 16px keeps iOS from zooming the page when a field is focused. */
   font-size: 1rem;
 }
+/* Set by something else (adaptation): readable, plainly not for typing in. */
+.input:disabled {
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
 .input:focus-visible {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);

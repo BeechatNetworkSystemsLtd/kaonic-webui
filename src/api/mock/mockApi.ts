@@ -4,6 +4,7 @@ import { createMockCapture } from './mockVpnCapture';
 import type { ConnectionState, HubApi } from '../client';
 import { ApiError } from '../errors';
 import type {
+  AdaptationEntry,
   AdminSecret,
   Telemetry,
   CoreProgramId,
@@ -670,6 +671,7 @@ export function createMockApi(options: MockOptions = {}): HubApi {
     wifi: new Set(),
     ptt: new Set(),
     pttLevel: new Set(),
+    adaptation: new Set(),
   };
   let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -1152,6 +1154,27 @@ export function createMockApi(options: MockOptions = {}): HubApi {
     if (handlers.vpn.size) emit('vpn', vpnState());
   }
 
+  const adaptationLog: AdaptationEntry[] = [];
+  let adaptationSeq = 0;
+  /** A band's adaptation switched on or off: what the hub would decide first. */
+  function adapted(band: RadioBand, on: boolean) {
+    const inputs = { noiseFloorDbm: on ? -86 : null, readings: on ? 30 : 0, lastEdDbm: -87, droppedPct: 0, heardFrames: 12, boostDb: 0, capDbm: -65, neighbours: 2, marginDb: 24 };
+    const threshold = band.config.cca?.thresholdDbm ?? -80;
+    const decisions: Pick<AdaptationEntry, 'part' | 'outcome' | 'from' | 'to' | 'reason' | 'text'>[] = on
+      ? [
+          { part: 'adaptation', outcome: 'changed', from: null, to: null, reason: 'enabled', text: 'Adaptation on: starting from the configured values' },
+          { part: 'cca', outcome: 'held', from: threshold, to: null, reason: 'measuring', text: `Busy threshold held at ${threshold} dBm: measuring the noise floor` },
+          { part: 'cca', outcome: 'changed', from: threshold, to: -76, reason: 'noise_floor', text: `Busy threshold ${threshold} dBm → −76 dBm: noise floor −86 dBm` },
+        ]
+      : [{ part: 'adaptation', outcome: 'changed', from: null, to: null, reason: 'disabled', text: 'Adaptation off: the configured values are back' }];
+    for (const decision of decisions) {
+      const entry: AdaptationEntry = { seq: ++adaptationSeq, tsMs: Date.now(), band: band.id, interface: band.interface ?? band.id, peer: null, inputs, ...decision };
+      adaptationLog.push(entry);
+      if (adaptationLog.length > 100) adaptationLog.shift();
+      emit('adaptation', entry);
+    }
+  }
+
   function syncTimer() {
     const wanted = handlers.metrics.size + handlers.traffic.size + handlers.radio.size + handlers.vpn.size > 0;
     if (wanted && !timer) timer = setInterval(tick, tickMs);
@@ -1467,7 +1490,10 @@ export function createMockApi(options: MockOptions = {}): HubApi {
       bands: authed(() => radio),
       updateBand: authed((id, config) => {
         const band = checkBand(id, config);
+        const was = band.config.adaptation?.enabled ?? false;
         band.config = { ...band.config, ...config };
+        const now = band.config.adaptation?.enabled ?? false;
+        if (was !== now) adapted(band, now);
         return refreshFilter(band);
       }),
       setBandFilter: authed((id, filter) => {
@@ -1565,6 +1591,51 @@ export function createMockApi(options: MockOptions = {}): HubApi {
         return { interface: to.interface ?? to.id, restarting: true };
       }),
       stats: authed(bandStats),
+      adaptation: authed(() => ({
+        bands: radio
+          .filter((band) => band.config.modulation.kind !== 'off')
+          .map((band) => {
+            const values = { txPower: band.config.txPower, ccaThresholdDbm: band.config.cca?.thresholdDbm ?? -80, lnaBypass: band.config.frontend?.lnaBypass ?? false };
+            const on = band.config.adaptation?.enabled ?? false;
+            return {
+              band: band.id,
+              interface: band.interface ?? band.id,
+              enabled: on,
+              configured: values,
+              now: on ? { ...values, ccaThresholdDbm: -76, txPower: Math.max(0, values.txPower - 6) } : values,
+              noiseFloorDbm: on ? -86 : null,
+              readings: on ? 30 : 0,
+              boostDb: 0,
+              canBypass: false,
+              legalCcaMaxDbm: band.config.frequencyHz >= 863_000_000 && band.config.frequencyHz <= 870_000_000 ? -79 : null,
+            };
+          }),
+        entries: adaptationLog,
+        kept: 100,
+      })),
+      adaptationHistory: authed(() =>
+        radio
+          .filter((band) => band.config.adaptation?.enabled)
+          .map((band) => {
+            // Ten minutes of a band settling: power stepping down, the noise wandering.
+            const now = Date.now();
+            const times = Array.from({ length: 300 }, (_, index) => now - (299 - index) * 2000);
+            const configured = band.config.txPower;
+            const txPower = times.map((_, index) => Math.max(configured - Math.floor(index / 20), configured - 6));
+            return {
+              band: band.id,
+              configuredTxPower: configured,
+              configuredCcaThresholdDbm: band.config.cca?.thresholdDbm ?? -80,
+              downMarginDb: 20,
+              upMarginDb: 12,
+              times,
+              noiseFloorDbm: times.map((_, index) => (index < 10 ? null : -100 + Math.round(Math.sin(index / 25) * 3))),
+              ccaThresholdDbm: times.map((_, index) => (index < 10 ? -80 : -90 + Math.round(Math.sin(index / 25) * 3))),
+              txPower,
+              marginDb: txPower.map((power, index) => (index < 5 ? null : 15 + power)),
+            };
+          }),
+      ),
       frames: authed((options: { band?: BandId; limit?: number } = {}) => {
         const limit = Math.min(500, Math.max(1, options.limit ?? 100));
         return framesHeld()

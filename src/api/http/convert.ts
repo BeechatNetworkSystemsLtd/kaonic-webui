@@ -1,5 +1,10 @@
 import { hubNow } from '@/lib/hubClock';
 import type {
+  Adaptation,
+  AdaptationConfig,
+  AdaptationEntry,
+  AdaptationHistory,
+  AdaptationValues,
   AdminSecret,
   PendingSwitch,
   SwitchNodes,
@@ -79,6 +84,11 @@ import type {
   WireRadioBand,
   WireRadioBandStats,
   WireRadioConfig,
+  WireAdaptation,
+  WireAdaptationConfig,
+  WireAdaptationEntry,
+  WireAdaptationHistory,
+  WireAdaptationValues,
   WireRadioFrame,
   WireRadioTest,
   WireRadioTestRequest,
@@ -255,6 +265,104 @@ function fromModulation(modulation: Modulation): WireModulation {
   }
 }
 
+export const toAdaptationConfig = (wire: WireAdaptationConfig): AdaptationConfig => ({
+  enabled: wire.enabled,
+  cca: { enabled: wire.cca.enabled, offsetDb: wire.cca.offset_db, maxDbm: wire.cca.max_dbm },
+  power: {
+    enabled: wire.power.enabled,
+    min: wire.power.min,
+    downMarginDb: wire.power.down_margin_db,
+    upMarginDb: wire.power.up_margin_db,
+    downEverySecs: wire.power.down_every_secs,
+    upStep: wire.power.up_step,
+    watchSecs: wire.power.watch_secs,
+    keepMins: wire.power.keep_mins,
+    aloneSecs: wire.power.alone_secs,
+  },
+  bypass: wire.bypass,
+  maxChangesPerMin: wire.max_changes_per_min,
+});
+
+export const fromAdaptationConfig = (config: AdaptationConfig): WireAdaptationConfig => ({
+  enabled: config.enabled,
+  cca: { enabled: config.cca.enabled, offset_db: config.cca.offsetDb, max_dbm: config.cca.maxDbm },
+  power: {
+    enabled: config.power.enabled,
+    min: config.power.min,
+    down_margin_db: config.power.downMarginDb,
+    up_margin_db: config.power.upMarginDb,
+    down_every_secs: config.power.downEverySecs,
+    up_step: config.power.upStep,
+    watch_secs: config.power.watchSecs,
+    keep_mins: config.power.keepMins,
+    alone_secs: config.power.aloneSecs,
+  },
+  bypass: config.bypass,
+  max_changes_per_min: config.maxChangesPerMin,
+});
+
+export const toAdaptationEntry = (wire: WireAdaptationEntry): AdaptationEntry => ({
+  seq: wire.seq,
+  tsMs: wire.ts_ms,
+  band: wire.band,
+  interface: wire.interface,
+  part: wire.part,
+  outcome: wire.outcome,
+  from: wire.from,
+  to: wire.to,
+  reason: wire.reason,
+  text: wire.text,
+  peer: wire.peer ?? null,
+  inputs: {
+    noiseFloorDbm: wire.inputs.noise_floor_dbm,
+    readings: wire.inputs.readings,
+    lastEdDbm: wire.inputs.last_ed_dbm,
+    droppedPct: wire.inputs.dropped_pct,
+    heardFrames: wire.inputs.heard_frames,
+    boostDb: wire.inputs.boost_db,
+    capDbm: wire.inputs.cap_dbm,
+    neighbours: wire.inputs.neighbours ?? 0,
+    marginDb: wire.inputs.margin_db ?? null,
+  },
+});
+
+const toAdaptationValues = (wire: WireAdaptationValues): AdaptationValues => ({
+  txPower: wire.tx_power,
+  ccaThresholdDbm: wire.cca_threshold_dbm,
+  lnaBypass: wire.lna_bypass,
+});
+
+export const toAdaptation = (wire: WireAdaptation): Adaptation => ({
+  bands: wire.bands.map((band) => ({
+    band: band.band,
+    interface: band.interface,
+    enabled: band.enabled,
+    configured: toAdaptationValues(band.configured),
+    now: toAdaptationValues(band.now),
+    noiseFloorDbm: band.noise_floor_dbm,
+    readings: band.readings,
+    boostDb: band.boost_db,
+    canBypass: band.can_bypass,
+    legalCcaMaxDbm: band.legal_cca_max_dbm,
+  })),
+  entries: wire.entries.map(toAdaptationEntry),
+  kept: wire.kept,
+});
+
+export const toAdaptationHistory = (wire: WireAdaptationHistory): AdaptationHistory[] =>
+  wire.bands.map((band) => ({
+    band: band.band,
+    configuredTxPower: band.configured_tx_power,
+    configuredCcaThresholdDbm: band.configured_cca_threshold_dbm,
+    downMarginDb: band.down_margin_db,
+    upMarginDb: band.up_margin_db,
+    times: band.ts_ms,
+    ccaThresholdDbm: band.cca_threshold_dbm,
+    noiseFloorDbm: band.noise_floor_dbm,
+    txPower: band.tx_power,
+    marginDb: band.margin_db,
+  }));
+
 export const toRadioConfig = (wire: WireRadioConfig): RadioConfig => ({
   frequencyHz: wire.frequency_hz,
   channelSpacingHz: wire.channel_spacing_hz,
@@ -266,6 +374,7 @@ export const toRadioConfig = (wire: WireRadioConfig): RadioConfig => ({
     ? { cca: { enabled: wire.cca.enabled, thresholdDbm: wire.cca.threshold_dbm, listenUs: wire.cca.listen_us, retries: wire.cca.retries, backoffUs: wire.cca.backoff_us } }
     : {}),
   ...(wire.frontend ? { frontend: { agcMap: wire.frontend.agc_map, agcTarget: wire.frontend.agc_target, lnaBypass: wire.frontend.lna_bypass } } : {}),
+  ...(wire.adaptation ? { adaptation: toAdaptationConfig(wire.adaptation) } : {}),
 });
 
 export const fromRadioConfig = (config: RadioConfig): WireRadioConfig => ({
@@ -279,6 +388,7 @@ export const fromRadioConfig = (config: RadioConfig): WireRadioConfig => ({
     ? { cca: { enabled: config.cca.enabled, threshold_dbm: config.cca.thresholdDbm, listen_us: config.cca.listenUs, retries: config.cca.retries, backoff_us: config.cca.backoffUs } }
     : {}),
   ...(config.frontend ? { frontend: { agc_map: config.frontend.agcMap, agc_target: config.frontend.agcTarget, lna_bypass: config.frontend.lnaBypass } } : {}),
+  ...(config.adaptation ? { adaptation: fromAdaptationConfig(config.adaptation) } : {}),
 });
 
 const toSwitchNodes = (wire: WireSwitchNodes): SwitchNodes => ({

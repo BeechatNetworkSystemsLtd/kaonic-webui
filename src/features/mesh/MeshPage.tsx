@@ -4,8 +4,9 @@ import { Volume2, X } from 'lucide-react';
 import type { NodeList, Peer } from '@/api';
 import { errorMessage } from '@/api';
 import { nodePagePath } from '@/app/pages';
-import { useDevice, useNetwork, usePeers, usePtt, useSetNodeList } from '@/data/queries';
+import { useAdaptation, useDevice, useNetwork, usePeers, usePtt, useRadioBands, useRadioStats, useSetNodeList } from '@/data/queries';
 import { LINK_TEXT, LIST_TEXT } from '@/features/nodes/labels';
+import { BAND_NAMES } from '@/features/radio/bands';
 import { NetworkTrust } from '@/features/nodes/NetworkTrust';
 import { seenText, shortHash } from '@/lib/format';
 import { Button, KeyValues, LoadError, Notice, Skeleton, Status } from '@/ui';
@@ -18,6 +19,38 @@ type Act = (id: string, list: NodeList) => void;
 
 /** A device in range that announces it waits for an admin, and nobody has decided about yet. */
 const waitsToJoin = (peer: Peer) => peer.online && peer.list === 'none' && peer.trust.network === 'unprovisioned' && peer.trust.provisioning === null;
+
+/**
+ * The mesh radio's noise floor and TX power, in the map's corner. With adaptation on, the
+ * values it runs (and its steadier noise floor); otherwise the configured power and the last
+ * energy reading.
+ */
+function MeshRadio() {
+  const bands = useRadioBands();
+  const stats = useRadioStats();
+  const adaptation = useAdaptation();
+  const mesh = bands.data?.find((band) => band.usedBy.includes('mesh'));
+  if (!mesh) return null;
+  const adapting = adaptation.data?.bands.find((band) => band.band === mesh.id && band.enabled);
+  const noise = adapting?.noiseFloorDbm ?? stats.data?.find((band) => band.band === mesh.id)?.noiseDbm ?? null;
+  const power = adapting?.now.txPower ?? mesh.config.txPower;
+  const adapted = adapting !== undefined && adapting.now.txPower !== adapting.configured.txPower;
+  return (
+    <dl className={styles.radio} aria-label={`${BAND_NAMES[mesh.id]}: noise floor and TX power`}>
+      <div>
+        <dt>Noise floor</dt>
+        <dd className="num">{noise === null ? '–' : `${noise} dBm`}</dd>
+      </div>
+      <div>
+        <dt>TX power</dt>
+        <dd className="num">
+          {power}
+          {adapted ? <span className={styles.radioOf}> of {adapting.configured.txPower}, adapted</span> : null}
+        </dd>
+      </div>
+    </dl>
+  );
+}
 
 /**
  * The home page: the mesh as a 3D map that fills the whole middle column. The
@@ -74,6 +107,8 @@ export default function MeshPage() {
           ) : null
         }
       />
+
+      <MeshRadio />
 
       {/* Text and buttons laid over the map. Only the buttons take clicks; the rest lets drags through. */}
       <header className={styles.heading}>

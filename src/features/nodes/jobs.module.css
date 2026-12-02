@@ -1,7 +1,25 @@
+/* The status and its bar, with the stop button (if any) beside them. */
 .job {
   display: inline-grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--s2);
+  min-width: 0;
+  max-width: 100%;
+}
+.job[data-full] {
+  display: grid;
+}
+.main {
+  display: grid;
   gap: 3px;
   min-width: 0;
+}
+/* The full form wraps a long detail (bytes, rate, time left) instead of running out. */
+.job[data-full] .main > :first-child {
+  align-items: flex-start;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .track {
   display: block;

@@ -158,3 +158,32 @@
 @media (prefers-reduced-motion: reduce) {
   .speaking svg { animation: none; }
 }
+
+/* The mesh radio's noise and power, left of the map's zoom buttons. */
+.radio {
+  position: absolute;
+  right: 56px;
+  bottom: var(--s2);
+  z-index: 2000;
+  display: flex;
+  gap: var(--s4);
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: var(--text-xs);
+  pointer-events: none;
+}
+.radio dt {
+  color: var(--text-muted);
+}
+.radio dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text);
+}
+.radioOf {
+  font-weight: 400;
+  color: var(--text-muted);
+}

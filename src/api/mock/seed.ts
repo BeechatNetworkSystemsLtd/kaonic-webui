@@ -16,7 +16,7 @@ export const DEFAULT_SWITCHES: { sources: SourceId[]; consumers: ConsumerId[] } 
 
 const now = () => Math.floor(Date.now() / 1000);
 
-const CAPABILITIES: RadioCapability[] = ['fcs', 'cca', 'frontend', 'fsk', 'qpsk', 'off'];
+const CAPABILITIES: RadioCapability[] = ['fcs', 'cca', 'frontend', 'fsk', 'qpsk', 'off', 'adaptation'];
 /** Range, limits and driver view of a band; a fresh copy for every seeded band. */
 function shape(range: 'sub_ghz' | '2g4') {
   const rangesHz: [number, number][] =

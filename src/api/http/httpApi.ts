@@ -10,6 +10,9 @@ import {
   toRadioTest,
   fromRadioTestRequest,
   toBandStats,
+  toAdaptation,
+  toAdaptationEntry,
+  toAdaptationHistory,
   toDevice,
   toFrame,
   toMetrics,
@@ -74,6 +77,9 @@ import type {
   WirePttTestWav,
   WireRadioBand,
   WireRadioBandStats,
+  WireAdaptation,
+  WireAdaptationEntry,
+  WireAdaptationHistory,
   WireRadioFrame,
   WireRemoteDevice,
   WireRemoteJobsInput,
@@ -368,6 +374,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HubApi {
     wifi: { topic: 'network', type: 'wifi.changed', convert: (data: WireWifiConfig) => toWifi(data) },
     ptt: { topic: 'ptt', type: 'ptt.state', convert: (data: WirePttState) => toPtt(data) },
     pttLevel: { topic: 'ptt', type: 'ptt.level', convert: (data: { level: number }) => data.level },
+    adaptation: { topic: 'radio', type: 'radio.adapt', convert: (data: WireAdaptationEntry) => toAdaptationEntry(data) },
   };
 
   return {
@@ -514,6 +521,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HubApi {
       stopTest: async (id) => toRadioTest(await write<WireRadioTest>('POST', path`/radio/bands/${id}/test/stop`, {})),
       setMeshRadio: async (module) => await write<{ module: number; interface: string; restarting: boolean }>('PUT', '/radio/mesh', { module }),
       stats: async () => (await get<WireRadioBandStats[]>('/radio/stats')).map(toBandStats),
+      adaptation: async () => toAdaptation(await get<WireAdaptation>('/radio/adaptation')),
+      adaptationHistory: async () => toAdaptationHistory(await get<WireAdaptationHistory>('/radio/adaptation/history')),
       async frames(options = {}) {
         const query = new URLSearchParams();
         if (options.band) query.set('band', options.band);
