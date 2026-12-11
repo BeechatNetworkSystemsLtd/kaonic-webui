@@ -519,7 +519,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HubApi {
       },
       test: async (id) => toRadioTest(await get<WireRadioTest>(path`/radio/bands/${id}/test`)),
       stopTest: async (id) => toRadioTest(await write<WireRadioTest>('POST', path`/radio/bands/${id}/test/stop`, {})),
-      setMeshRadio: async (module) => await write<{ module: number; interface: string; restarting: boolean }>('PUT', '/radio/mesh', { module }),
+      setMeshRadio: async (band) => await write<{ band: string; module: number; interface: string; restarting: boolean }>('PUT', '/radio/mesh', { band }),
       stats: async () => (await get<WireRadioBandStats[]>('/radio/stats')).map(toBandStats),
       adaptation: async () => toAdaptation(await get<WireAdaptation>('/radio/adaptation')),
       adaptationHistory: async () => toAdaptationHistory(await get<WireAdaptationHistory>('/radio/adaptation/history')),

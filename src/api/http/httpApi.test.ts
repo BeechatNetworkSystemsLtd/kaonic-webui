@@ -833,13 +833,13 @@ describe('live topics', () => {
       'POST /radio/bands/a_sub/test': { body: run },
       'GET /radio/bands/b_sub/test': { body: { running: false } },
       'POST /radio/bands/a_sub/test/stop': { body: { ...run, running: false, sent: 4 } },
-      'PUT /radio/mesh': { body: { module: 1, interface: 'rf09_b', restarting: true } },
+      'PUT /radio/mesh': { body: { band: 'b_24', module: 1, interface: 'rf24_b', restarting: true } },
     });
     expect(await api.radio.startTest('a_sub', { message: '4b414f', format: 'hex', intervalMs: 1000 })).toMatchObject({ running: true, intervalMs: 1000, startedAt: 7 });
     expect(calls.at(-1)!.body).toEqual({ message: '4b414f', format: 'hex', interval_ms: 1000 });
     expect(await api.radio.test('b_sub')).toBeNull();
     expect(await api.radio.stopTest('a_sub')).toMatchObject({ running: false, sent: 4 });
-    expect(await api.radio.setMeshRadio(1)).toMatchObject({ interface: 'rf09_b', restarting: true });
-    expect(calls.at(-1)!.body).toEqual({ module: 1 });
+    expect(await api.radio.setMeshRadio('b_24')).toMatchObject({ interface: 'rf24_b', restarting: true });
+    expect(calls.at(-1)!.body).toEqual({ band: 'b_24' });
   });
 });

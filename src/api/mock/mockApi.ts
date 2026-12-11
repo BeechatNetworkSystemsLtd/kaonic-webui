@@ -1576,15 +1576,18 @@ export function createMockApi(options: MockOptions = {}): HubApi {
         stopTest(band);
         return band.test ?? null;
       }),
-      setMeshRadio: authed((module) => {
+      setMeshRadio: authed((id) => {
         const from = radio.find((band) => band.usedBy.includes('mesh'));
         if (!from) throw new ApiError('unavailable', 'The mesh is not running on this hub, so there is nothing to move.');
-        const to = radio.find((band) => band.module === module && band.range === from.range);
-        if (!to) throw new ApiError('validation_failed', 'Check the fields.', { module: 'Use 0 (radio A) or 1 (radio B).' });
+        const to = radio.find((band) => band.id === id);
+        if (!to) throw new ApiError('validation_failed', 'Check the fields.', { band: 'Use a_sub, a_24, b_sub or b_24.' });
         if (to === from) return { interface: to.interface ?? to.id, restarting: false };
         stopTest(to);
-        to.config = { ...from.config };
-        to.filter = from.filter ?? 'auto';
+        // The same range takes the mesh band's settings; the other range keeps its own.
+        if (to.range === from.range) {
+          to.config = { ...from.config };
+          to.filter = from.filter ?? 'auto';
+        }
         to.usedBy = from.usedBy;
         from.usedBy = [];
         refreshFilter(to);

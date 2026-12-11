@@ -399,17 +399,24 @@ describe('mock hub', () => {
     }
   });
 
-  it('moves the mesh to the other radio module with the mesh band settings', async () => {
+  it('moves the mesh to another band, with the mesh band settings in the same range', async () => {
     const api = fresh();
     await api.auth.setup(setup);
     const before = await api.radio.bands();
     const aSub = before.find((band) => band.id === 'a_sub')!;
-    expect(await api.radio.setMeshRadio(0)).toEqual({ interface: 'rf09_a', restarting: false });
-    expect(await api.radio.setMeshRadio(1)).toEqual({ interface: 'rf09_b', restarting: true });
+    const a24 = before.find((band) => band.id === 'a_24')!;
+    expect(await api.radio.setMeshRadio('a_sub')).toEqual({ interface: 'rf09_a', restarting: false });
+    expect(await api.radio.setMeshRadio('b_sub')).toEqual({ interface: 'rf09_b', restarting: true });
     const after = await api.radio.bands();
     const bSub = after.find((band) => band.id === 'b_sub')!;
     expect(bSub.usedBy).toContain('mesh');
     expect(bSub.config).toEqual(aSub.config);
     expect(after.find((band) => band.id === 'a_sub')!.usedBy).toEqual([]);
+
+    // The other range keeps its own settings.
+    expect(await api.radio.setMeshRadio('a_24')).toEqual({ interface: 'rf24_a', restarting: true });
+    const moved = (await api.radio.bands()).find((band) => band.id === 'a_24')!;
+    expect(moved.usedBy).toContain('mesh');
+    expect(moved.config).toEqual(a24.config);
   });
 });

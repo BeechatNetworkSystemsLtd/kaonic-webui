@@ -51,7 +51,6 @@ import type {
   RadioFrame,
   RadioTest,
   RadioTestRequest,
-  ModuleIndex,
   RemotePttSettings,
   RemoteShell,
   RemoteShellHandlers,
@@ -238,7 +237,7 @@ export interface HubApi {
     test(id: BandId): Promise<RadioTest | null>;
     stopTest(id: BandId): Promise<RadioTest | null>;
     /** Moves the mesh (and what rides on it) to radio A (0) or B (1); the hub restarts on it. */
-    setMeshRadio(module: ModuleIndex): Promise<{ interface: string; restarting: boolean }>;
+    setMeshRadio(band: BandId): Promise<{ interface: string; restarting: boolean }>;
     /** Every band's counters since the hub started. */
     stats(): Promise<RadioBandStats[]>;
     /** Every band's adaptation and its last decisions (at most `kept`, oldest first). */

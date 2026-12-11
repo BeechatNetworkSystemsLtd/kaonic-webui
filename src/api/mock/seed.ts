@@ -74,7 +74,7 @@ export function seedRadio(): RadioBand[] {
       ...shape('2g4'),
       interface: 'rf24_a',
       config: { frequencyHz: 2_437_000_000, channelSpacingHz: 1_200_000, channel: 6, modulation: { kind: 'ofdm', mcs: 4, option: 2 }, txPower: 20, ...DRIVER(), frontend: { agcMap: 2, agcTarget: 3, lnaBypass: true } },
-      usedBy: ['mesh'],
+      usedBy: [],
       lastRssi: -64,
     },
     {

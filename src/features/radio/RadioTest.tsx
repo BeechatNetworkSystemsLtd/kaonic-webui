@@ -1,14 +1,14 @@
 import { useState, type FormEvent } from 'react';
-import { validationFields, type ModuleIndex, type RadioBand, type RadioTest, type RadioTestFormat, type RadioTestRequest } from '@/api';
+import { validationFields, type BandId, type RadioBand, type RadioTest, type RadioTestFormat, type RadioTestRequest } from '@/api';
 import { TEST_MAX_BYTES, testPayload, testProblems } from '@/api/radioLimits';
 import { useRadioTest, useSetMeshRadio, useStartRadioTest, useStopRadioTest } from '@/data/queries';
-import { Badge, Button, Dialog, Field, FormError, Input, Notice, Panel, Segmented, Textarea } from '@/ui';
-import { BAND_NAMES } from './bands';
+import { Badge, Button, Dialog, Field, FormError, Input, Notice, Panel, Segmented, Select, Textarea } from '@/ui';
+import { BAND_IDS, BAND_NAMES } from './bands';
 import styles from './RadioPage.module.css';
 
 /*
- * Test messages (raw frames on a band, below the mesh) and the choice of the radio module
- * that carries the mesh.
+ * Test messages (raw frames on a band, below the mesh) and the choice of the band that
+ * carries the mesh.
  */
 
 type Mode = 'once' | 'repeat';
@@ -146,45 +146,60 @@ export function RadioTestDialog({ band, onClose }: { band: RadioBand; onClose: (
   );
 }
 
-const MODULE_NAMES: Record<ModuleIndex, string> = { 0: 'Radio A', 1: 'Radio B' };
-
-/** Which radio module carries the mesh, and moving it to the other one. */
+/** Which band carries the mesh, and moving it to another one. */
 export function MeshRadioPanel({ bands, isAdmin }: { bands: RadioBand[]; isAdmin: boolean }) {
   const setMeshRadio = useSetMeshRadio();
-  const [asking, setAsking] = useState<ModuleIndex | null>(null);
+  const [asking, setAsking] = useState<BandId | null>(null);
   const mesh = bands.find((band) => band.usedBy.includes('mesh'));
   // No mesh (a laptop) or the emulator's single radio: nothing to choose.
   if (!mesh || mesh.state === 'emulated') return null;
-  const target = asking === null ? null : bands.find((band) => band.module === asking && band.range === mesh.range);
+  const target = asking === null ? null : (bands.find((band) => band.id === asking) ?? null);
+  const sameRange = target !== null && target.range === mesh.range;
 
   return (
-    <Panel title="Mesh radio" actions={<Badge tone="accent">{`${MODULE_NAMES[mesh.module]}${mesh.interface ? `, ${mesh.interface}` : ''}`}</Badge>}>
+    <Panel title="Mesh radio" actions={<Badge tone="accent">{`${BAND_NAMES[mesh.id]}${mesh.interface ? `, ${mesh.interface}` : ''}`}</Badge>}>
       <div className={styles.meshRadio}>
         <p className={styles.hint}>
-          The mesh, and the VPN and push-to-talk on it, run on one radio module. Move them to the other module if this one has no antenna or is damaged.
+          The mesh, and the VPN and push-to-talk on it, run on one radio and band. Move them if this radio has no antenna or is damaged, or to change band.
         </p>
-        <Segmented
-          label="Radio module for the mesh"
-          options={[
-            { value: 0 as ModuleIndex, label: MODULE_NAMES[0] },
-            { value: 1 as ModuleIndex, label: MODULE_NAMES[1] },
-          ]}
-          value={mesh.module}
-          onChange={(module) => {
-            if (isAdmin && module !== mesh.module) setAsking(module);
-          }}
-        />
+        <Field label="Radio and band for the mesh">
+          {(control) => (
+            <Select
+              {...control}
+              className={styles.meshSelect}
+              value={mesh.id}
+              disabled={!isAdmin || setMeshRadio.isPending}
+              onChange={(event) => {
+                const id = event.target.value as BandId;
+                if (id !== mesh.id) setAsking(id);
+              }}
+            >
+              {BAND_IDS.filter((id) => bands.some((band) => band.id === id)).map((id) => (
+                <option key={id} value={id}>
+                  {BAND_NAMES[id]}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
       </div>
       <FormError error={setMeshRadio.error} />
       {setMeshRadio.data?.restarting ? <Notice>The hub is restarting on {setMeshRadio.data.interface}. This page reconnects when it is back.</Notice> : null}
 
       {asking !== null && target ? (
-        <Dialog title={`Move the mesh to ${MODULE_NAMES[asking]}?`} onClose={() => setAsking(null)}>
-          <p>
-            The mesh band's settings ({mesh.interface}: frequency, modulation, power and filter) are copied to {BAND_NAMES[target.id]}, and the hub restarts
-            on it. The mesh, VPN and push-to-talk stop for about half a minute.
-          </p>
-          <p>Fit an antenna to {MODULE_NAMES[asking]} first. The other nodes are not changed.</p>
+        <Dialog title={`Move the mesh to ${BAND_NAMES[asking]}?`} onClose={() => setAsking(null)}>
+          {sameRange ? (
+            <p>
+              The mesh band's settings ({mesh.interface}: frequency, modulation, power and filter) are copied to {BAND_NAMES[target.id]}, and the hub restarts
+              on it. The mesh, VPN and push-to-talk stop for about half a minute.
+            </p>
+          ) : (
+            <p>
+              {BAND_NAMES[target.id]} runs on its own settings, so this node leaves the network's current band: only nodes on the same band stay in reach. The
+              hub restarts on it, and the mesh, VPN and push-to-talk stop for about half a minute.
+            </p>
+          )}
+          <p>Fit an antenna to that radio's {target.range === 'sub_ghz' ? 'sub-GHz' : '2.4 GHz'} connector first. The other nodes are not changed.</p>
           <div className={styles.actions}>
             <Button type="button" onClick={() => setAsking(null)}>
               Cancel
@@ -194,9 +209,9 @@ export function MeshRadioPanel({ bands, isAdmin }: { bands: RadioBand[]; isAdmin
               variant="primary"
               busy={setMeshRadio.isPending}
               onClick={() => {
-                const module = asking;
+                const id = asking;
                 setAsking(null);
-                setMeshRadio.mutate(module);
+                setMeshRadio.mutate(id);
               }}
             >
               Move and restart

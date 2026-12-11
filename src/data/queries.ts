@@ -33,7 +33,6 @@ import {
   type RadioConfig,
   type RadioTest,
   type RadioTestRequest,
-  type ModuleIndex,
   type RemotePttSettings,
   type SetupInput,
   type SourceId,
@@ -416,11 +415,11 @@ export function useStopRadioTest() {
   });
 }
 
-/** Moves the mesh to the other radio module. The hub restarts; the bands are read again after. */
+/** Moves the mesh to another band. The hub restarts; the bands are read again after. */
 export function useSetMeshRadio() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (module: ModuleIndex) => api.radio.setMeshRadio(module),
+    mutationFn: (band: BandId) => api.radio.setMeshRadio(band),
     onSuccess: () => client.invalidateQueries({ queryKey: keys.radio }),
   });
 }
