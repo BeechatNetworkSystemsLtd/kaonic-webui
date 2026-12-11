@@ -194,10 +194,15 @@ export function MeshRadioPanel({ bands, isAdmin }: { bands: RadioBand[]; isAdmin
               on it. The mesh, VPN and push-to-talk stop for about half a minute.
             </p>
           ) : (
-            <p>
-              {BAND_NAMES[target.id]} runs on its own settings, so this node leaves the network's current band: only nodes on the same band stay in reach. The
-              hub restarts on it, and the mesh, VPN and push-to-talk stop for about half a minute.
-            </p>
+            <>
+              <p>
+                {BAND_NAMES[target.id]} runs on its own settings, and the hub restarts on it. The mesh, VPN and push-to-talk stop for about half a minute.
+              </p>
+              <Notice tone="warn">
+                Only this node moves. It loses its link to every node still on {BAND_NAMES[mesh.id]} until you move them to {BAND_NAMES[target.id]} too, and this
+                page goes with it if you reach this node over the mesh.
+              </Notice>
+            </>
           )}
           <p>Fit an antenna to that radio's {target.range === 'sub_ghz' ? 'sub-GHz' : '2.4 GHz'} connector first. The other nodes are not changed.</p>
           <div className={styles.actions}>
