@@ -58,6 +58,8 @@ import type {
   VpnShareSettings,
   VpnSharePatch,
   VpnUplinkInput,
+  MediaSession,
+  MediaStartRequest,
 } from '../types';
 import { maxTxPower, testPayload, testProblems } from '../radioLimits';
 import { checkAdvertised, checkGateway, checkSharePatch, checkUplink, type FieldErrors } from '../vpnShare';
@@ -151,6 +153,7 @@ const jitter = (value: number, spread: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value + (Math.random() - 0.5) * spread));
 
 export function createMockApi(options: MockOptions = {}): HubApi {
+  let mediaSession: MediaSession | null = null;
   const { latencyMs = 250, storage = defaultStore(), tickMs = 2000 } = options;
   const bootedAt = Date.now() - 4 * 3600 * 1000;
 
@@ -1645,6 +1648,49 @@ export function createMockApi(options: MockOptions = {}): HubApi {
           .filter((frame) => !options.band || frame.band === options.band)
           .slice(-limit);
       }),
+    },
+
+    media: {
+      capabilities: authed(() => ({
+        cameras: [
+          {
+            device: '/dev/video0',
+            name: 'Logitech BRIO',
+            formats: [
+              { format: 'mjpeg' as const, sizes: [320, 640, 1280].map((width) => ({ width, height: (width * 9) / 16, fps: [30, 15, 10, 5] })) },
+              { format: 'yuyv' as const, sizes: [{ width: 640, height: 360, fps: [30, 15, 5] }] },
+            ],
+          },
+        ],
+        cpuH264: true,
+        cameraH264: false,
+        gstreamer: true,
+        files: [{ name: 'demo-720p.ts', bytes: 5_166_240 }],
+        mtu: 786,
+        defaultPort: 5600,
+        paceKbps: 1200,
+      })),
+      session: authed(() => mediaSession),
+      start: authed((request: MediaStartRequest) => {
+        if (mediaSession) throw new ApiError('conflict', 'A stream is running; stop it first.');
+        mediaSession = {
+          state: 'running',
+          role: request.source.kind === 'udp' ? 'consumer' : 'producer',
+          source: request.source,
+          outputs: request.outputs.map((output) =>
+            output.kind === 'peer' ? { kind: 'peer' as const, peerId: output.peerId, address: `10.77.0.2:${output.port ?? 5600}` } : { kind: 'host' as const, peerId: null, address: `${output.host}:${output.port}` },
+          ),
+          format: null,
+          startedAt: Date.now(),
+          stats: { inPackets: 0, inKbps: 0, sentPackets: 0, dropped: 0, sendErrors: 0, previews: 0 },
+          error: null,
+        };
+        return mediaSession;
+      }),
+      stop: authed(() => {
+        mediaSession = null;
+      }),
+      previewUrl: () => null,
     },
 
     ptt: {

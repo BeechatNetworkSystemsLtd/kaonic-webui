@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { Activity, Blocks, BookOpen, ListChecks, Mic, Network, RadioTower, Settings, ShieldCheck, Waypoints, type LucideIcon } from 'lucide-react';
+import { Activity, Blocks, BookOpen, ListChecks, Mic, Network, RadioTower, Settings, ShieldCheck, Video, Waypoints, type LucideIcon } from 'lucide-react';
 
 /*
  * The page registry. Navigation and routes are both built from this list, so
@@ -22,6 +22,7 @@ export interface PageDef {
 export const PAGES: readonly PageDef[] = [
   { id: 'mesh', path: '', label: 'Mesh', icon: Waypoints, load: () => import('@/features/mesh/MeshPage') },
   { id: 'talk', path: 'talk', label: 'Talk', icon: Mic, load: () => import('@/features/talk/TalkPage') },
+  { id: 'media', path: 'media', label: 'Media', icon: Video, load: () => import('@/features/media/MediaPage') },
   { id: 'nodes', path: 'nodes', label: 'Nodes', icon: ListChecks, hasSubpages: true, load: () => import('@/features/nodes/NodesPage') },
   { id: 'network', path: 'network', label: 'Network', icon: Network, load: () => import('@/features/network/NetworkPage') },
   { id: 'radio', path: 'radio', label: 'Radio', icon: RadioTower, load: () => import('@/features/radio/RadioPage') },

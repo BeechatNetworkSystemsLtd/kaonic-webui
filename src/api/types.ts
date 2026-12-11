@@ -1463,3 +1463,58 @@ export interface AdaptationHistory {
   /** The weakest neighbour's margin, when every neighbour had reported. */
   marginDb: (number | null)[];
 }
+
+/* ── media streams ── */
+
+export type MediaCodec = 'mjpeg' | 'h264';
+/** Who encodes: the camera itself, or this node's CPU. */
+export type MediaEncoder = 'camera' | 'cpu';
+
+export interface MediaCameraSize {
+  width: number;
+  height: number;
+  fps: number[];
+}
+
+export interface MediaCamera {
+  device: string;
+  name: string;
+  formats: { format: 'mjpeg' | 'yuyv' | 'h264'; sizes: MediaCameraSize[] }[];
+}
+
+export interface MediaCapabilities {
+  cameras: MediaCamera[];
+  cpuH264: boolean;
+  cameraH264: boolean;
+  gstreamer: boolean;
+  files: { name: string; bytes: number }[];
+  /** The mesh VPN's MTU. */
+  mtu: number;
+  defaultPort: number;
+  /** The rate streams to other nodes are paced at, in kbit/s. */
+  paceKbps: number;
+}
+
+export type MediaSource =
+  | { kind: 'camera'; device: string; width: number; height: number; fps: number; codec: MediaCodec; encoder: MediaEncoder; bitrateKbps?: number }
+  | { kind: 'file'; name: string; repeat: boolean }
+  | { kind: 'udp'; port: number };
+
+export type MediaOutput = { kind: 'peer'; peerId: string; port?: number } | { kind: 'host'; host: string; port: number };
+
+export interface MediaStartRequest {
+  source: MediaSource;
+  outputs: MediaOutput[];
+}
+
+export interface MediaSession {
+  state: 'running' | 'failed';
+  role: 'producer' | 'consumer';
+  source: MediaSource;
+  outputs: { kind: 'peer' | 'host'; peerId: string | null; address: string }[];
+  /** How the stream is carried, once its first packet is seen. */
+  format: 'mpegts' | 'rtp-jpeg' | null;
+  startedAt: number;
+  stats: { inPackets: number; inKbps: number; sentPackets: number; dropped: number; sendErrors: number; previews: number };
+  error: string | null;
+}

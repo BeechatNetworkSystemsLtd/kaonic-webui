@@ -1,5 +1,8 @@
 import type {
   Adaptation,
+  MediaCapabilities,
+  MediaSession,
+  MediaStartRequest,
   AdaptationHistory,
   MicLevels,
   Telemetry,
@@ -296,6 +299,16 @@ export interface HubApi {
     stopTestTx(): Promise<void>;
     /** Opens the audio socket. While listening (`listen`, or `socket.listen(true)`), the group's audio arrives on `onFrame`. */
     audio(options: { listen: boolean }, handlers: PttAudioHandlers): PttAudioSocket;
+  };
+  media: {
+    /** Cameras, encoders and files on this node. */
+    capabilities(): Promise<MediaCapabilities>;
+    session(): Promise<MediaSession | null>;
+    /** Starts a stream (a camera or file to other nodes, or receiving one). */
+    start(request: MediaStartRequest): Promise<MediaSession | null>;
+    stop(): Promise<void>;
+    /** The preview socket's address, or null where there is no hub to preview from. */
+    previewUrl(): string | null;
   };
   peers: {
     list(): Promise<Peer[]>;

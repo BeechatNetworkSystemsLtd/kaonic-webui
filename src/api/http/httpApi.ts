@@ -1,6 +1,6 @@
 import type { HubApi } from '../client';
 import { ApiError } from '../errors';
-import type { DeviceTime, HubEvents, HubTopic, NodeJob, PackageUpload, Peer, PttKeyResult, Telemetry, WifiScanEntry } from '../types';
+import type { DeviceTime, HubEvents, HubTopic, MediaCapabilities, MediaSession, MediaSource, NodeJob, PackageUpload, Peer, PttKeyResult, Telemetry, WifiScanEntry } from '../types';
 import {
   fromRadioConfig,
   fromAdminSecret,
@@ -131,6 +131,64 @@ function defaultPttAudioUrl(): string {
   const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${scheme}//${location.host}${BASE_URL}/ptt/audio`;
 }
+
+function defaultMediaPreviewUrl(): string {
+  const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${scheme}//${location.host}${BASE_URL}/media/preview`;
+}
+
+/* The media wire format: snake_case on the wire, camelCase here. */
+type WireMediaSource =
+  | { kind: 'camera'; device: string; width: number; height: number; fps: number; codec: 'mjpeg' | 'h264'; encoder: 'camera' | 'cpu'; bitrate_kbps?: number | null }
+  | { kind: 'file'; name: string; repeat: boolean }
+  | { kind: 'udp'; port: number };
+
+interface WireMediaSession {
+  state: 'running' | 'failed';
+  role: 'producer' | 'consumer';
+  source: WireMediaSource;
+  outputs: { kind: 'peer' | 'host'; peer_id?: string; address: string }[];
+  format: 'mpegts' | 'rtp-jpeg' | null;
+  started_ts_ms: number;
+  stats: { in_packets: number; in_kbps: number; sent_packets: number; dropped: number; send_errors: number; previews: number };
+  error: string | null;
+}
+
+interface WireMediaCapabilities {
+  default_port: number;
+  pace_kbps: number;
+  capabilities: Omit<MediaCapabilities, 'cpuH264' | 'cameraH264' | 'defaultPort' | 'paceKbps'> & { cpu_h264: boolean; camera_h264: boolean };
+}
+
+function toMediaSource(wire: WireMediaSource): MediaSource {
+  if (wire.kind !== 'camera') return wire;
+  const { bitrate_kbps, ...rest } = wire;
+  return bitrate_kbps == null ? rest : { ...rest, bitrateKbps: bitrate_kbps };
+}
+
+const toWireMediaSource = (source: MediaSource): WireMediaSource =>
+  source.kind === 'camera'
+    ? { kind: 'camera', device: source.device, width: source.width, height: source.height, fps: source.fps, codec: source.codec, encoder: source.encoder, bitrate_kbps: source.bitrateKbps ?? null }
+    : source;
+
+const toMediaSession = (wire: WireMediaSession | null): MediaSession | null =>
+  wire && {
+    state: wire.state,
+    role: wire.role,
+    source: toMediaSource(wire.source),
+    outputs: wire.outputs.map((output) => ({ kind: output.kind, peerId: output.peer_id ?? null, address: output.address })),
+    format: wire.format,
+    startedAt: wire.started_ts_ms,
+    stats: {
+      inPackets: wire.stats.in_packets,
+      inKbps: wire.stats.in_kbps,
+      sentPackets: wire.stats.sent_packets,
+      dropped: wire.stats.dropped,
+      sendErrors: wire.stats.send_errors,
+      previews: wire.stats.previews,
+    },
+    error: wire.error,
+  };
 
 function defaultShellUrl(nodeId: string, query: string): string {
   const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -556,6 +614,27 @@ export function createHttpApi(options: HttpApiOptions = {}): HubApi {
       setGateway: async (input) => toVpnGateway(await write<WireVpnGateway>('PUT', '/vpn/gateway', fromVpnGateway(input))),
     },
 
+    media: {
+      capabilities: async () => {
+        const wire = await get<WireMediaCapabilities>('/media/capabilities');
+        const { cpu_h264, camera_h264, ...rest } = wire.capabilities;
+        return { ...rest, cpuH264: cpu_h264, cameraH264: camera_h264, defaultPort: wire.default_port, paceKbps: wire.pace_kbps };
+      },
+      session: async () => toMediaSession((await get<{ session: WireMediaSession | null }>('/media/session')).session),
+      start: async (request) =>
+        toMediaSession(
+          (
+            await write<{ session: WireMediaSession | null }>('PUT', '/media/session', {
+              source: toWireMediaSource(request.source),
+              outputs: request.outputs.map((output) => (output.kind === 'peer' ? { kind: 'peer', peer_id: output.peerId, port: output.port } : output)),
+            })
+          ).session,
+        ),
+      stop: async () => {
+        await write('DELETE', '/media/session');
+      },
+      previewUrl: () => defaultMediaPreviewUrl(),
+    },
     ptt: {
       get: async () => toPtt(await get<WirePttState>('/ptt')),
       updateSettings: async (patch) => toPttSettings(await write<WirePttSettings>('PATCH', '/ptt/settings', fromPttSettings(patch))),

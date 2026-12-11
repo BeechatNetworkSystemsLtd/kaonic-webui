@@ -14,6 +14,7 @@ import {
   type HubEvents,
   type HubTopic,
   type BandId,
+  type MediaStartRequest,
   type FilterChoice,
   type NetworkState,
   type NodeList,
@@ -412,6 +413,32 @@ export function useStopRadioTest() {
   return useMutation({
     mutationFn: (id: BandId) => api.radio.stopTest(id),
     onSuccess: (test, id) => setRadioTest(client, id, test),
+  });
+}
+
+/** Cameras, encoders and files on this node; read once per visit. */
+export function useMediaCapabilities() {
+  return useQuery({ queryKey: ['media', 'capabilities'], queryFn: () => api.media.capabilities(), staleTime: 30_000 });
+}
+
+/** The node's stream, polled for its statistics. */
+export function useMediaSession() {
+  return useQuery({ queryKey: ['media', 'session'], queryFn: () => api.media.session(), refetchInterval: 2000 });
+}
+
+export function useStartMedia() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (request: MediaStartRequest) => api.media.start(request),
+    onSuccess: (session) => client.setQueryData(['media', 'session'], session),
+  });
+}
+
+export function useStopMedia() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.media.stop(),
+    onSuccess: () => client.setQueryData(['media', 'session'], null),
   });
 }
 
