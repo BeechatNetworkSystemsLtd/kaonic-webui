@@ -1666,6 +1666,7 @@ export function createMockApi(options: MockOptions = {}): HubApi {
         cameraH264: false,
         gstreamer: true,
         files: [{ name: 'demo-720p.ts', bytes: 5_166_240 }],
+        mediaDir: '/usr/local/media',
         mtu: 786,
         defaultPort: 5600,
         paceKbps: 1200,
@@ -1682,7 +1683,7 @@ export function createMockApi(options: MockOptions = {}): HubApi {
           ),
           format: null,
           startedAt: Date.now(),
-          stats: { inPackets: 0, inKbps: 0, sentPackets: 0, dropped: 0, sendErrors: 0, previews: 0 },
+          stats: { inPackets: 0, inKbps: 0, sentPackets: 0, dropped: 0, rejected: 0, sendErrors: 0, previews: 0 },
           error: null,
         };
         return mediaSession;

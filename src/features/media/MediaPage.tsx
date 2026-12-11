@@ -14,7 +14,7 @@ const KINDS = [
   { value: 'udp' as const, label: 'Incoming stream' },
 ];
 
-/** MJPEG frame size, measured on a Logitech BRIO: about 0.22 bytes per pixel. */
+/** A typical MJPEG webcam frame: about 0.22 bytes per pixel. */
 const mjpegKbps = (width: number, height: number, fps: number) => Math.round((width * height * 0.22 * 8 * fps) / 1000);
 
 const sizeKey = (width: number, height: number) => `${width}x${height}`;
@@ -62,19 +62,22 @@ function MediaContent({ capabilities, session, isAdmin }: { capabilities: MediaC
   const peers = (vpn.data?.peers ?? []).filter((peer) => peer.tunnelIp);
 
   const [kind, setKind] = useState<Kind>(session?.source.kind ?? (capabilities.cameras.length ? 'camera' : 'udp'));
-  const [device, setDevice] = useState(capabilities.cameras[0]?.device ?? '');
+  const [chosenDevice, setDevice] = useState('');
   const [codec, setCodec] = useState<MediaCodec>(capabilities.cpuH264 ? 'h264' : 'mjpeg');
   const [chosenEncoder, setEncoder] = useState<MediaEncoder>('cpu');
   const [size, setSize] = useState('');
   const [fps, setFps] = useState(0);
   const [bitrate, setBitrate] = useState(600);
-  const [file, setFile] = useState(capabilities.files[0]?.name ?? '');
+  const [chosenFile, setFile] = useState('');
   const [repeat, setRepeat] = useState(true);
   const [peerId, setPeerId] = useState('');
   const [port, setPort] = useState(capabilities.defaultPort);
   const [redirect, setRedirect] = useState('');
 
-  const camera = capabilities.cameras.find((camera) => camera.device === device);
+  // The first camera and file until one is chosen, so ones found after the page opened count.
+  const camera = capabilities.cameras.find((camera) => camera.device === chosenDevice) ?? capabilities.cameras[0];
+  const device = camera?.device ?? '';
+  const file = capabilities.files.some((entry) => entry.name === chosenFile) ? chosenFile : (capabilities.files[0]?.name ?? '');
   const cameraH264 = capabilities.cameraH264 && Boolean(camera?.formats.some((format) => format.format === 'h264'));
   const encoder: MediaEncoder = chosenEncoder === 'camera' && !cameraH264 ? 'cpu' : chosenEncoder;
   const sizes = useMemo(() => sizesFor(camera, codec, encoder), [camera, codec, encoder]);
@@ -88,10 +91,9 @@ function MediaContent({ capabilities, session, isAdmin }: { capabilities: MediaC
   const running = session !== null;
   const busy = start.isPending || stop.isPending;
 
-  function redirectOutput(): MediaOutput | null {
-    const match = /^(.+):(\d+)$/.exec(redirect.trim());
-    return match ? { kind: 'host', host: match[1]!, port: Number(match[2]) } : null;
-  }
+  const redirectMatch = /^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$/.exec(redirect.trim());
+  const redirectError =
+    redirect.trim() && (!redirectMatch || Number(redirectMatch[2]) < 1 || Number(redirectMatch[2]) > 65535) ? 'Give an IPv4 address and a port, e.g. 192.168.11.2:5600.' : undefined;
 
   function begin() {
     const outputs: MediaOutput[] = [];
@@ -105,8 +107,7 @@ function MediaContent({ capabilities, session, isAdmin }: { capabilities: MediaC
           ? { kind: 'camera', device, width: chosen?.width ?? 0, height: chosen?.height ?? 0, fps: rate, codec, encoder, bitrateKbps: codec === 'h264' ? bitrate : undefined }
           : { kind: 'file', name: file, repeat };
     }
-    const extra = redirectOutput();
-    if (extra) outputs.push(extra);
+    if (redirectMatch) outputs.push({ kind: 'host', host: redirectMatch[1]!, port: Number(redirectMatch[2]) });
     start.mutate({ source, outputs });
   }
 
@@ -117,7 +118,13 @@ function MediaContent({ capabilities, session, isAdmin }: { capabilities: MediaC
     <div className={styles.layout}>
       <Panel
         title="Source"
-        actions={running ? <Badge tone={session.state === 'failed' ? 'danger' : 'accent'}>{session.state === 'failed' ? 'Failed' : session.role === 'producer' ? 'Streaming' : 'Receiving'}</Badge> : null}
+        actions={
+          running ? (
+            <Badge tone={session.state === 'failed' ? 'danger' : session.state === 'ended' ? 'neutral' : 'accent'}>
+              {session.state === 'failed' ? 'Retrying' : session.state === 'ended' ? 'Ended' : session.role === 'producer' ? 'Streaming' : 'Receiving'}
+            </Badge>
+          ) : null
+        }
       >
         {!capabilities.gstreamer ? <Notice tone="warn">GStreamer is not installed on this node: it can only receive streams.</Notice> : null}
         <div className={styles.form}>
@@ -205,7 +212,10 @@ function MediaContent({ capabilities, session, isAdmin }: { capabilities: MediaC
 
           {kind === 'file' ? (
             capabilities.files.length === 0 ? (
-              <Notice>No video files on this node. Copy .ts or .mp4 files (H.264 or H.265) to /usr/local/media.</Notice>
+              <Notice>
+                No video files on this node.{' '}
+                {capabilities.mediaDir ? `Copy .ts or .mp4 files (H.264 or H.265, names of letters, digits, '.', '-' and '_') to ${capabilities.mediaDir}.` : ''}
+              </Notice>
             ) : (
               <div className={styles.row}>
                 <Field label="Video file" hint="Sent as it is, without re-encoding: its bitrate has to fit the radio.">
@@ -242,7 +252,7 @@ function MediaContent({ capabilities, session, isAdmin }: { capabilities: MediaC
             <Field label={kind === 'udp' ? 'Listen on UDP port' : 'UDP port'}>
               {(control) => <Input {...control} type="number" min={1024} max={65535} value={port} disabled={disabled} onChange={(event) => setPort(Number(event.target.value))} />}
             </Field>
-            <Field label="Also send to (host:port)" hint="Optional: a computer on USB or Wi-Fi, e.g. for VLC.">
+            <Field label="Also send to (host:port)" hint="Optional: a computer on USB or Wi-Fi, e.g. for VLC." error={redirectError}>
               {(control) => <Input {...control} placeholder="192.168.11.2:5600" value={redirect} disabled={disabled} onChange={(event) => setRedirect(event.target.value)} />}
             </Field>
           </div>
@@ -253,7 +263,7 @@ function MediaContent({ capabilities, session, isAdmin }: { capabilities: MediaC
                 {session.role === 'consumer' ? 'Stop preview' : 'Stop stream'}
               </Button>
             ) : (
-              <Button variant="primary" busy={start.isPending} disabled={!isAdmin || busy || (kind === 'camera' && !chosen) || (kind === 'file' && !file)} onClick={begin}>
+              <Button variant="primary" busy={start.isPending} disabled={!isAdmin || busy || Boolean(redirectError) || (kind === 'camera' && !chosen) || (kind === 'file' && !file)} onClick={begin}>
                 {kind === 'udp' ? 'Start preview' : 'Start stream'}
               </Button>
             )}

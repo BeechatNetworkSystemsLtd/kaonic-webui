@@ -1488,6 +1488,8 @@ export interface MediaCapabilities {
   cameraH264: boolean;
   gstreamer: boolean;
   files: { name: string; bytes: number }[];
+  /** The folder video files are read from, or null when it cannot be used. */
+  mediaDir: string | null;
   /** The mesh VPN's MTU. */
   mtu: number;
   defaultPort: number;
@@ -1508,13 +1510,15 @@ export interface MediaStartRequest {
 }
 
 export interface MediaSession {
-  state: 'running' | 'failed';
+  /** `failed`: GStreamer stopped and is started again every few seconds. `ended`: a file played to its end. */
+  state: 'running' | 'failed' | 'ended';
   role: 'producer' | 'consumer';
   source: MediaSource;
   outputs: { kind: 'peer' | 'host'; peerId: string | null; address: string }[];
   /** How the stream is carried, once its first packet is seen. */
   format: 'mpegts' | 'rtp-jpeg' | null;
   startedAt: number;
-  stats: { inPackets: number; inKbps: number; sentPackets: number; dropped: number; sendErrors: number; previews: number };
+  /** `rejected`: datagrams from senders that are not other nodes, too large, or not of the stream's format. */
+  stats: { inPackets: number; inKbps: number; sentPackets: number; dropped: number; rejected: number; sendErrors: number; previews: number };
   error: string | null;
 }

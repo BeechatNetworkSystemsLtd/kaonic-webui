@@ -5,6 +5,8 @@
  */
 
 const TS_PACKET = 188;
+/** A unit or frame larger than this is not a stream this page decodes; it is dropped. */
+const MAX_UNIT = 4 * 1024 * 1024;
 const STREAM_H264 = 0x1b;
 const STREAM_H265 = 0x24;
 
@@ -23,6 +25,7 @@ export class TsDemuxer {
   private videoPid: number | null = null;
   private codec: 'h264' | 'h265' | null = null;
   private chunks: Uint8Array[] = [];
+  private size = 0;
   private broken = false;
   private lastCc = -1;
 
@@ -56,7 +59,13 @@ export class TsDemuxer {
       // The middle of a unit whose start was lost.
       return;
     }
+    if (this.size + payload.length > MAX_UNIT) {
+      this.chunks = [];
+      this.size = 0;
+      return;
+    }
     this.chunks.push(payload.slice());
+    this.size += payload.length;
   }
 
   private section(payload: Uint8Array, start: boolean): Uint8Array | null {
@@ -95,6 +104,7 @@ export class TsDemuxer {
     if (this.chunks.length === 0 || !this.codec) return;
     const pes = concat(this.chunks);
     this.chunks = [];
+    this.size = 0;
     if (pes.length < 9 || pes[0] !== 0 || pes[1] !== 0 || pes[2] !== 1) return;
     const headerLength = pes[8]!;
     const pts =
@@ -133,7 +143,10 @@ export function nalUnits(data: Uint8Array): Uint8Array[] {
 
 const hex = (value: number) => value.toString(16).padStart(2, '0');
 
-/** What an access unit holds: the codec string from its SPS, if any, and whether it is a keyframe. */
+/**
+ * What an access unit holds: the codec string from its SPS, if any, and whether decoding can
+ * start at it (an IDR picture, or an H.264 recovery point as intra-refresh streams send).
+ */
 export function describeUnit(unit: VideoUnit): { codec: string | null; key: boolean } {
   let codec: string | null = null;
   let key = false;
@@ -141,7 +154,7 @@ export function describeUnit(unit: VideoUnit): { codec: string | null; key: bool
     if (unit.codec === 'h264') {
       const type = nal[0]! & 0x1f;
       if (type === 7 && nal.length >= 4) codec = `avc1.${hex(nal[1]!)}${hex(nal[2]!)}${hex(nal[3]!)}`;
-      if (type === 5) key = true;
+      if (type === 5 || (type === 6 && nal[1] === 6)) key = true;
     } else {
       const type = (nal[0]! >> 1) & 0x3f;
       // Main profile at the highest level: the decoder reads the real values from the stream.
@@ -153,6 +166,8 @@ export function describeUnit(unit: VideoUnit): { codec: string | null; key: bool
 }
 
 /* ── RTP/JPEG (RFC 2435) ── */
+
+/* The Huffman and quantisation tables are the standard ones of ITU-T T.81 Annex K, as RFC 2435 uses. */
 
 const LUM_DC_LENGTHS = [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
 const CHM_DC_LENGTHS = [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0];
@@ -186,7 +201,7 @@ const CHM_QUANT = [
 ];
 
 function scaledTables(q: number): Uint8Array {
-  const factor = q < 1 ? 5000 : q < 50 ? Math.floor(5000 / q) : 200 - q * 2;
+  const factor = q < 50 ? Math.floor(5000 / q) : 200 - q * 2;
   const scale = (value: number) => Math.min(255, Math.max(1, Math.floor((value * factor + 50) / 100)));
   return Uint8Array.from([...LUM_QUANT.map(scale), ...CHM_QUANT.map(scale)]);
 }
@@ -218,6 +233,7 @@ export class RtpJpegAssembler {
   private received = 0;
   private header: Uint8Array | null = null;
   private broken = false;
+  private size = 0;
 
   constructor(private readonly onFrame: (jpeg: Uint8Array) => void) {}
 
@@ -242,24 +258,32 @@ export class RtpJpegAssembler {
       this.timestamp = timestamp;
       this.parts = [];
       this.received = 0;
+      this.size = 0;
       this.header = null;
       this.broken = fragment !== 0;
     }
     if (fragment === 0) {
-      let tables: Uint8Array;
       if (q >= 128) {
+        // In-band tables: only 8-bit ones are rebuilt.
+        const precision = packet[offset + 1]!;
         const length = (packet[offset + 2]! << 8) | packet[offset + 3]!;
-        tables = packet.subarray(offset + 4, offset + 4 + length);
+        const tables = packet.subarray(offset + 4, offset + 4 + length);
         offset += 4 + length;
+        if (precision !== 0 || (tables.length !== 64 && tables.length !== 128)) this.broken = true;
+        else this.header = jpegHeader(type, width, height, tables, restart);
+      } else if (q >= 1 && q <= 99) {
+        this.header = jpegHeader(type, width, height, scaledTables(q), restart);
       } else {
-        tables = scaledTables(q);
+        // Q 0 and 100-127 are reserved.
+        this.broken = true;
       }
-      this.header = jpegHeader(type, width, height, tables, restart);
     }
     if (fragment !== this.received) this.broken = true;
     const data = packet.subarray(offset);
-    this.parts.push(data.slice());
     this.received += data.length;
+    this.size += data.length;
+    if (this.size > MAX_UNIT) this.broken = true;
+    if (!this.broken) this.parts.push(data.slice());
     if (marker) {
       if (!this.broken && this.header) this.onFrame(concat([this.header, ...this.parts, Uint8Array.of(0xff, 0xd9)]));
       this.timestamp = -1;

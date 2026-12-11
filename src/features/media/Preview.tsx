@@ -38,6 +38,9 @@ export function Preview({ active }: { active: boolean }) {
 
     let decoder: VideoDecoder | null = null;
     let configured: string | null = null;
+    /** A codec being checked, or found unsupported, is not configured again at each keyframe. */
+    let checking: string | null = null;
+    const unsupported = new Set<string>();
     let waitingKey = true;
     let fallbackTime = 0;
     const resetDecoder = () => {
@@ -56,24 +59,39 @@ export function Preview({ active }: { active: boolean }) {
         return;
       }
       const { codec, key } = describeUnit(unit);
-      if (codec && codec !== configured) {
+      if (codec && codec !== configured && codec !== checking && !unsupported.has(codec)) {
+        checking = codec;
         resetDecoder();
-        decoder = new VideoDecoder({
-          output: (frame) => {
-            draw(frame);
-            frame.close();
-          },
-          error: (error) => {
-            setStatus({ text: `Decoder: ${error.message}`, tone: 'warn' });
-            resetDecoder();
-          },
+        void VideoDecoder.isConfigSupported({ codec, optimizeForLatency: true }).then(({ supported }) => {
+          checking = null;
+          if (disposed) return;
+          if (!supported) {
+            unsupported.add(codec);
+            setStatus({ text: `This browser cannot decode ${codec}.`, tone: 'warn' });
+            return;
+          }
+          decoder = new VideoDecoder({
+            output: (frame) => {
+              draw(frame);
+              frame.close();
+            },
+            error: (error) => {
+              setStatus({ text: `Decoder: ${error.message}`, tone: 'warn' });
+              resetDecoder();
+            },
+          });
+          decoder.configure({ codec, optimizeForLatency: true });
+          configured = codec;
+          setStatus({ text: '', tone: 'neutral' });
         });
-        decoder.configure({ codec, optimizeForLatency: true });
-        configured = codec;
-        setStatus({ text: '', tone: 'neutral' });
       }
       if (!decoder || decoder.state !== 'configured') return;
       if (waitingKey && !key) return;
+      // Behind: skip to the next keyframe rather than fall further behind live.
+      if (decoder.decodeQueueSize > 30) {
+        waitingKey = true;
+        return;
+      }
       waitingKey = false;
       fallbackTime += 33_333;
       const timestamp = unit.pts !== null ? Math.round((unit.pts * 1000) / 90) : fallbackTime;
@@ -94,25 +112,40 @@ export function Preview({ active }: { active: boolean }) {
         .catch(() => undefined);
     });
     let format: string | null = null;
+    let disposed = false;
+    let socket: WebSocket | null = null;
+    let retry = 0;
 
-    const socket = new WebSocket(url);
-    socket.binaryType = 'arraybuffer';
-    socket.onmessage = (event) => {
-      if (typeof event.data === 'string') {
-        const message = JSON.parse(event.data) as { format?: string; stopped?: boolean };
-        if (message.format) format = message.format;
-        if (message.stopped) setStatus({ text: 'The stream stopped.', tone: 'neutral' });
-        return;
-      }
-      const data = new Uint8Array(event.data as ArrayBuffer);
-      if (format === 'mpegts') demuxer.push(data);
-      else if (format === 'rtp-jpeg') jpeg.push(data);
+    // The socket is opened again after it closes (the hub restarted, or a slow link cut it).
+    const connect = () => {
+      const next = new WebSocket(url);
+      next.binaryType = 'arraybuffer';
+      next.onmessage = (event) => {
+        if (typeof event.data === 'string') {
+          const message = JSON.parse(event.data) as { format?: string; stopped?: boolean };
+          if (message.format) format = message.format;
+          if (message.stopped) setStatus({ text: 'The stream stopped.', tone: 'neutral' });
+          return;
+        }
+        const data = new Uint8Array(event.data as ArrayBuffer);
+        if (format === 'mpegts') demuxer.push(data);
+        else if (format === 'rtp-jpeg') jpeg.push(data);
+      };
+      next.onclose = () => {
+        if (disposed) return;
+        setStatus((now) => (now.text ? now : { text: 'Reconnecting…', tone: 'warn' }));
+        waitingKey = true;
+        retry = window.setTimeout(connect, 2000);
+      };
+      socket = next;
     };
-    socket.onclose = () => setStatus((now) => (now.text ? now : { text: 'The preview connection closed.', tone: 'warn' }));
+    connect();
 
     return () => {
+      disposed = true;
+      window.clearTimeout(retry);
       window.clearInterval(counter);
-      socket.close();
+      socket?.close();
       resetDecoder();
       setFps(0);
       setStatus({ text: 'Waiting for the stream…', tone: 'neutral' });

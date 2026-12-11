@@ -144,20 +144,20 @@ type WireMediaSource =
   | { kind: 'udp'; port: number };
 
 interface WireMediaSession {
-  state: 'running' | 'failed';
+  state: 'running' | 'failed' | 'ended';
   role: 'producer' | 'consumer';
   source: WireMediaSource;
   outputs: { kind: 'peer' | 'host'; peer_id?: string; address: string }[];
   format: 'mpegts' | 'rtp-jpeg' | null;
   started_ts_ms: number;
-  stats: { in_packets: number; in_kbps: number; sent_packets: number; dropped: number; send_errors: number; previews: number };
+  stats: { in_packets: number; in_kbps: number; sent_packets: number; dropped: number; rejected: number; send_errors: number; previews: number };
   error: string | null;
 }
 
 interface WireMediaCapabilities {
   default_port: number;
   pace_kbps: number;
-  capabilities: Omit<MediaCapabilities, 'cpuH264' | 'cameraH264' | 'defaultPort' | 'paceKbps'> & { cpu_h264: boolean; camera_h264: boolean };
+  capabilities: Omit<MediaCapabilities, 'cpuH264' | 'cameraH264' | 'mediaDir' | 'defaultPort' | 'paceKbps'> & { cpu_h264: boolean; camera_h264: boolean; media_dir: string | null };
 }
 
 function toMediaSource(wire: WireMediaSource): MediaSource {
@@ -184,6 +184,7 @@ const toMediaSession = (wire: WireMediaSession | null): MediaSession | null =>
       inKbps: wire.stats.in_kbps,
       sentPackets: wire.stats.sent_packets,
       dropped: wire.stats.dropped,
+      rejected: wire.stats.rejected,
       sendErrors: wire.stats.send_errors,
       previews: wire.stats.previews,
     },
@@ -617,8 +618,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HubApi {
     media: {
       capabilities: async () => {
         const wire = await get<WireMediaCapabilities>('/media/capabilities');
-        const { cpu_h264, camera_h264, ...rest } = wire.capabilities;
-        return { ...rest, cpuH264: cpu_h264, cameraH264: camera_h264, defaultPort: wire.default_port, paceKbps: wire.pace_kbps };
+        const { cpu_h264, camera_h264, media_dir, ...rest } = wire.capabilities;
+        return { ...rest, cpuH264: cpu_h264, cameraH264: camera_h264, mediaDir: media_dir, defaultPort: wire.default_port, paceKbps: wire.pace_kbps };
       },
       session: async () => toMediaSession((await get<{ session: WireMediaSession | null }>('/media/session')).session),
       start: async (request) =>
