@@ -22,11 +22,14 @@ import type {
   BootState,
   KernelInstallOptions,
   ConsumerId,
+  ExposeId,
   Device,
   FilterChoice,
   HotspotConfig,
   HubEvents,
   HubTopic,
+  ClientLanInput,
+  NetworkSharingView,
   NetworkState,
   NodeDetails,
   NodeJob,
@@ -63,17 +66,14 @@ import type {
   UpdatePackage,
   SoftwareState,
   SourceId,
+  UsbRole,
   SystemMetrics,
   VpnCapture,
   VpnCaptureOptions,
   VpnCapturedPacket,
-  VpnGateway,
-  VpnGatewayInput,
+  VpnPing,
   VpnPacket,
-  VpnSharePatch,
   VpnState,
-  VpnUplink,
-  VpnUplinkInput,
   WifiConfig,
   WifiNetworkInput,
   WifiNetworkPatch,
@@ -82,6 +82,7 @@ import type {
   ForgotMethods,
   ForgotResetInput,
 } from './types';
+import type { SpeedTestInput, SpeedTestJob } from './speedTest';
 
 export type ConnectionState = 'connecting' | 'open' | 'closed';
 
@@ -202,6 +203,21 @@ export interface HubApi {
     get(): Promise<NetworkState>;
     setSource(id: SourceId, enabled: boolean): Promise<NetworkState>;
     setConsumer(id: ConsumerId, enabled: boolean): Promise<NetworkState>;
+    /** Whether the USB port serves a computer or takes internet from it. */
+    setUsbRole(role: UsbRole): Promise<NetworkState>;
+    /** Whether the network on the Wi-Fi client or the USB upstream is reachable from the mesh. */
+    setExpose(id: ExposeId, enabled: boolean): Promise<NetworkState>;
+    /** The network this node serves its clients. Refused with the field at fault (`address`, `prefix`). */
+    setLan(lan: ClientLanInput): Promise<NetworkState>;
+    /** Internet sharing across the whole network, and every node heard of. `not_found` from hubs without it. */
+    sharing(): Promise<NetworkSharingView>;
+    /**
+     * Sets the exits, in priority order, as new signed network settings (admin device only).
+     * Empty turns sharing off; the opt-outs are kept. With `generation`, refused with reason
+     * `stale_generation` when the settings changed since; `exit_unsupported` when an exit's hub
+     * cannot take the role.
+     */
+    setExits(exits: string[], generation?: number): Promise<void>;
   };
   wifi: {
     get(): Promise<WifiConfig>;
@@ -263,14 +279,8 @@ export interface HubApi {
     capturePackets(after: number, limit?: number): Promise<VpnCapturedPacket[]>;
     /** The whole capture as a pcap file, for Wireshark. */
     capturePcap(): Promise<Blob>;
-    /** Sharing with this device's clients. Admin only. */
-    updateSettings(patch: VpnSharePatch): Promise<VpnState>;
-    /** Extra prefixes this device advertises as they are. Admin only. */
-    setRoutes(advertised: string[]): Promise<void>;
-    /** Use another node as the internet gateway. Admin only. */
-    setUplink(input: VpnUplinkInput): Promise<VpnUplink>;
-    /** Share this device's own uplink with the mesh. Admin only. */
-    setGateway(input: VpnGatewayInput): Promise<VpnGateway>;
+    /** Pings an address on the mesh VPN `count` times (1 to 10, 4 by default), a second apart. */
+    ping(address: string, count?: number): Promise<VpnPing>;
   };
   ptt: {
     get(): Promise<PttState>;
@@ -341,10 +351,6 @@ export interface HubApi {
     setPtt(ids: string[], settings: RemotePttSettings): Promise<NodeJob[]>;
     /** Renames one node; answers with its details as they are now. */
     setCodename(id: string, codename: string): Promise<void>;
-    /** Makes one node take internet from a gateway node, or stop. */
-    setUplink(id: string, input: VpnUplinkInput): Promise<VpnUplink>;
-    /** Makes one node share its internet with the mesh, or stop. */
-    setGateway(id: string, input: VpnGatewayInput): Promise<VpnGateway>;
     /**
      * Opens a shell on the node, after the admin's password again. Resolves once the
      * socket is open; `onOpen` follows when the node has started the shell.
@@ -374,6 +380,17 @@ export interface HubApi {
     open(id: string): Promise<PluginTicket>;
     policy(): Promise<PluginPolicy>;
     setPolicy(requireSigned: boolean, password: string): Promise<PluginPolicy>;
+  };
+  /**
+   * Speed tests between this admin device and one of its whitelisted nodes (admin). One
+   * test at a time per device, at most one every 30 s. `start` resolves once the node
+   * agreed; follow the job, whose result fills in every second.
+   */
+  speedTest: {
+    start(nodeId: string, input: SpeedTestInput): Promise<SpeedTestJob>;
+    job(id: string): Promise<SpeedTestJob>;
+    /** Stops the test; the job ends as `cancelled`, keeping what was measured. */
+    cancel(id: string): Promise<void>;
   };
   /** The hub's and the installer's own updates, and what the installer did. */
   software: {

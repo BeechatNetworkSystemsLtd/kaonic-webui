@@ -1,5 +1,7 @@
 import { hubNow } from '@/lib/hubClock';
+import { DEFAULT_MESH_NETWORKS, SETUP_ADDRESS } from '../clientLan';
 import type {
+  ClientLan,
   Adaptation,
   AdaptationConfig,
   AdaptationEntry,
@@ -16,7 +18,14 @@ import type {
   RadioCapability,
   RadioTest,
   RadioTestRequest,
+  ConsumerId,
+  InternetProbe,
+  PortMesh,
+  NetworkSharing,
+  NetworkSharingView,
   NetworkState,
+  SharingRole,
+  SourceId,
   NodeDetails,
   NodeJob,
   NodeJobKind,
@@ -43,16 +52,14 @@ import type {
   TrafficCounters,
   TrafficSample,
   VpnCapture,
+  VpnPing,
   VpnCapturedPacket,
   VpnGateway,
-  VpnGatewayInput,
   VpnPacket,
   VpnPeer,
   VpnShareSettings,
-  VpnSharePatch,
   VpnState,
   VpnUplink,
-  VpnUplinkInput,
   WifiConfig,
   WifiScanEntry,
   WifiScanResults,
@@ -66,7 +73,10 @@ import type {
   WireJob,
   WireMeshPacket,
   WireModulation,
+  WireNetworkSharing,
   WireNetworkState,
+  WirePortMesh,
+  WireSharingView,
   WirePeer,
   WireHubJob,
   WirePlugin,
@@ -100,6 +110,7 @@ import type {
   WireTrafficCounters,
   WireTrafficSample,
   WireVpnCapture,
+  WireVpnPing,
   WireVpnCapturedPacket,
   WireVpnPacket,
   WireVpnPeer,
@@ -172,17 +183,73 @@ export const toMetrics = (wire: WireSystemMetrics): SystemMetrics => ({
 
 export const toService = (wire: WireServiceStatus): ServiceStatus => ({ unit: wire.unit, name: wire.name, state: wire.state, version: wire.version });
 
+const SOURCE_IDS: readonly string[] = ['wifi_client', 'usb_phone', 'mesh_gateway'] satisfies SourceId[];
+const CONSUMER_IDS: readonly string[] = ['hotspot', 'usb_computer', 'mesh_peers'] satisfies ConsumerId[];
+const SHARING_ROLES: readonly string[] = ['exit', 'user', 'own', 'none', 'standby', 'unknown'] satisfies SharingRole[];
+const PROBES: readonly string[] = ['online', 'needs_sign_in', 'offline', 'unknown'] satisfies InternetProbe[];
+
+const isSourceId = (id: string): id is SourceId => SOURCE_IDS.includes(id);
+const isConsumerId = (id: string): id is ConsumerId => CONSUMER_IDS.includes(id);
+const toRole = (role: string): SharingRole => (SHARING_ROLES.includes(role) ? (role as SharingRole) : 'unknown');
+const toProbe = (probe: string): InternetProbe => (PROBES.includes(probe) ? (probe as InternetProbe) : 'unknown');
+
+const toSharing = (wire: WireNetworkSharing): NetworkSharing => ({
+  generation: wire.generation,
+  exits: [...wire.exits],
+  role: toRole(wire.role),
+  exitId: wire.exit_id,
+  exitCodename: wire.exit_codename,
+  internet: toProbe(wire.internet),
+  canEdit: wire.can_edit,
+});
+
+/** Older hubs only send the address and subnet: no mode (it cannot be changed there), conflicts unknown. */
+const toClientLan = (wire: WireNetworkState['lan']): ClientLan => ({
+  mode: wire.mode ?? null,
+  address: wire.address,
+  prefix: wire.prefix ?? (Number(wire.subnet.split('/')[1]) || 24),
+  subnet: wire.subnet,
+  setupAddress: wire.setup_address ?? SETUP_ADDRESS,
+  conflict: wire.conflict ?? null,
+  detail: wire.detail ?? null,
+});
+
+/** Older hubs send no `mesh`: the field is then left out. */
+const withMesh = (mesh: WirePortMesh | undefined): { mesh?: PortMesh } =>
+  mesh ? { mesh: { enabled: mesh.enabled, network: mesh.network ?? null, mapped: mesh.mapped ?? null, detail: mesh.detail } } : {};
+
+/** Ports with ids this UI does not know (from a newer hub) are left out; fields older hubs lack come out null. */
 export const toNetwork = (wire: WireNetworkState): NetworkState => ({
-  activeSource: wire.active_source,
-  sources: wire.sources.map((source) => ({ id: source.id, enabled: source.enabled, status: source.status, detail: source.detail })),
-  consumers: wire.consumers.map((consumer) => ({
-    id: consumer.id,
-    enabled: consumer.enabled,
-    status: consumer.status,
-    detail: consumer.detail,
-    clients: consumer.clients,
+  activeSource: wire.active_source !== null && isSourceId(wire.active_source) ? wire.active_source : null,
+  sources: wire.sources.flatMap((source) =>
+    isSourceId(source.id) ? [{ id: source.id, enabled: source.enabled, status: source.status, detail: source.detail, ...withMesh(source.mesh) }] : [],
+  ),
+  consumers: wire.consumers.flatMap((consumer) =>
+    isConsumerId(consumer.id) ? [{ id: consumer.id, enabled: consumer.enabled, status: consumer.status, detail: consumer.detail, clients: consumer.clients ?? 0 }] : [],
+  ),
+  lan: toClientLan(wire.lan),
+  usbRole: wire.usb_role ?? null,
+  usbUpstream: wire.usb_upstream
+    ? { enabled: wire.usb_upstream.enabled, status: wire.usb_upstream.status, detail: wire.usb_upstream.detail, ...withMesh(wire.usb_upstream.mesh) }
+    : null,
+  sharing: wire.sharing ? toSharing(wire.sharing) : null,
+});
+
+export const toSharingView = (wire: WireSharingView): NetworkSharingView => ({
+  generation: wire.generation,
+  exits: [...wire.exits],
+  optOut: [...(wire.opt_out ?? [])],
+  canEdit: wire.can_edit,
+  nodes: (wire.nodes ?? []).map((node) => ({
+    id: node.id,
+    codename: node.codename,
+    generation: node.generation ?? null,
+    role: toRole(node.role),
+    internet: toProbe(node.internet),
+    applied: node.applied,
+    error: node.error ?? null,
+    lastHeardTs: node.last_heard_ts ?? null,
   })),
-  lan: { address: wire.lan.address, subnet: wire.lan.subnet },
 });
 
 export const toWifi = (wire: WireWifiConfig): WifiConfig => ({
@@ -206,7 +273,7 @@ export const toWifi = (wire: WireWifiConfig): WifiConfig => ({
     problem: network.problem,
     retryTs: network.retry_ts,
   })),
-  hotspot: { enabled: wire.hotspot.enabled, ssid: wire.hotspot.ssid, password: wire.hotspot.password, open: wire.hotspot.open },
+  hotspot: { enabled: wire.hotspot.enabled ?? false, ssid: wire.hotspot.ssid, password: wire.hotspot.password, open: wire.hotspot.open ?? false },
   antenna: wire.antenna,
   antennaSupported: wire.antenna_supported,
 });
@@ -592,23 +659,22 @@ const toVpnShare = (wire: WireVpnShareSettings): VpnShareSettings => ({
   lanRouter: wire.lan_router,
   dnsServers: wire.dns_servers,
   advertise: wire.advertise ?? [],
+  exposeWifi: wire.expose_wifi ?? true,
+  exposeUsb: wire.expose_usb ?? true,
+  exposePool: wire.expose_pool ?? DEFAULT_MESH_NETWORKS.expose,
 });
 
-/** The settings patch as the hub takes it: only what changed. */
-export function fromVpnSharePatch(patch: VpnSharePatch): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  if (patch.shareLans !== undefined) out.share_lans = patch.shareLans;
-  if (patch.lanInterfaces !== undefined) out.lan_interfaces = patch.lanInterfaces;
-  if (patch.mapLans !== undefined) out.map_lans = patch.mapLans;
-  if (patch.mappingPool !== undefined) out.mapping_pool = patch.mappingPool;
-  if (patch.lanRouter !== undefined) out.lan_router = patch.lanRouter;
-  if (patch.dnsServers !== undefined) out.dns_servers = patch.dnsServers;
-  return out;
-}
 
-export const fromVpnUplink = (input: VpnUplinkInput) => ({ enabled: input.enabled, peer_id: input.peerId, default_route: input.defaultRoute, routes: input.routes });
-
-export const fromVpnGateway = (input: VpnGatewayInput) => ({ enabled: input.enabled, egress_interface: input.egressInterface, routes: input.routes });
+/** A hub without the series fields reports one probe. */
+export const toVpnPing = (wire: WireVpnPing): VpnPing => ({
+  ok: wire.ok,
+  sent: wire.sent ?? 1,
+  received: wire.received ?? (wire.ok ? 1 : 0),
+  rttsMs: wire.rtts_ms ?? [wire.latency_ms],
+  minMs: wire.min_ms ?? wire.latency_ms,
+  avgMs: wire.avg_ms ?? wire.latency_ms,
+  maxMs: wire.max_ms ?? wire.latency_ms,
+});
 
 export const toVpnCapture = (wire: WireVpnCapture): VpnCapture => ({
   running: wire.running,

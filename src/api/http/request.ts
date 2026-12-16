@@ -26,12 +26,28 @@ const CODES: Record<string, ApiErrorCode> = {
   busy: 'conflict',
   foreign_node: 'conflict',
   validation_failed: 'validation_failed',
+  lan_mode: 'validation_failed',
+  lan_address: 'validation_failed',
+  lan_prefix: 'validation_failed',
+  lan_reserved: 'validation_failed',
+  lan_network_address: 'validation_failed',
+  lan_broadcast_address: 'validation_failed',
+  lan_tunnel_overlap: 'validation_failed',
+  lan_pool_overlap: 'validation_failed',
+  lan_setup_overlap: 'validation_failed',
+  lan_interface_overlap: 'validation_failed',
   rate_limited: 'rate_limited',
   radio_unavailable: 'unavailable',
   not_running: 'unavailable',
   installer_unavailable: 'unavailable',
   peer_unreachable: 'unavailable',
   peer_timeout: 'unavailable',
+  admin_only: 'forbidden',
+  stale_generation: 'conflict',
+  exit_unsupported: 'conflict',
+  managed_by_network: 'conflict',
+  usb_role_failed: 'unavailable',
+  ping_failed: 'unavailable',
 };
 
 /** For codes this client does not know yet: the status says enough. */
@@ -70,7 +86,7 @@ async function toApiError(response: Response): Promise<ApiError> {
 
 export interface Transport {
   /** Sends a request and resolves with the parsed body, or undefined when there is none. `timeoutMs` overrides the usual limit for a slow call. */
-  request<T>(method: string, path: string, body?: unknown, options?: { timeoutMs?: number }): Promise<T>;
+  request<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T>;
   /** A GET whose answer is a file, not JSON. */
   download(path: string): Promise<Blob>;
   /** POSTs a file as the raw body, or a multipart form, reporting how much is sent. Uploads have no time limit. */
@@ -78,6 +94,12 @@ export interface Transport {
   /** The CSRF token of the current session, sent with every write. Null drops it. */
   setCsrfToken(token: string | null): void;
   csrfToken(): string | null;
+}
+
+export interface RequestOptions {
+  timeoutMs?: number;
+  /** Extra headers, like `If-Match`. */
+  headers?: Record<string, string>;
 }
 
 export interface TransportOptions {
@@ -134,8 +156,8 @@ export function createTransport(options: TransportOptions = {}): Transport {
     setCsrfToken: (token) => void (csrf = token),
     csrfToken: () => csrf,
 
-    async request<T>(method: string, path: string, body?: unknown, requestOptions: { timeoutMs?: number } = {}): Promise<T> {
-      const headers: Record<string, string> = { Accept: 'application/json' };
+    async request<T>(method: string, path: string, body?: unknown, requestOptions: RequestOptions = {}): Promise<T> {
+      const headers: Record<string, string> = { ...requestOptions.headers, Accept: 'application/json' };
       // A form (a file upload) sets its own multipart content type, boundary included.
       const isForm = body instanceof FormData;
       // A file sent as it is (a WAV upload) carries its own type.

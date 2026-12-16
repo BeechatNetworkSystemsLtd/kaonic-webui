@@ -4,6 +4,7 @@ import {
   api,
   type Adaptation,
   type AdminSecret,
+  type ClientLanInput,
   type PhraseLength,
   type CoreProgramId,
   type BootMode,
@@ -26,9 +27,6 @@ import {
   type SoftwareState,
   type PttSettings,
   type VpnCaptureOptions,
-  type VpnGatewayInput,
-  type VpnSharePatch,
-  type VpnUplinkInput,
   type PttState,
   type RadioBand,
   type RadioConfig,
@@ -36,7 +34,9 @@ import {
   type RadioTestRequest,
   type RemotePttSettings,
   type SetupInput,
+  type ExposeId,
   type SourceId,
+  type UsbRole,
   type WifiConfig,
   type WifiNetworkInput,
   type WifiNetworkPatch,
@@ -62,6 +62,8 @@ export const keys = {
   time: ['time'] as const,
   osJob: (id: string) => ['osJob', id] as const,
   network: ['network'] as const,
+  /** Kept apart from `network`, which Wi-Fi changes refresh. */
+  sharing: ['sharing'] as const,
   wifi: ['wifi'] as const,
   wifiScan: ['wifi-scan'] as const,
   radio: ['radio'] as const,
@@ -314,16 +316,88 @@ export function useFactoryReset() {
 
 /* ── network ── */
 
-export const useNetwork = () => useQuery({ queryKey: keys.network, queryFn: api.network.get, ...live });
+const hasWaiting = (state: NetworkState | undefined) =>
+  !!state && (state.usbUpstream?.status === 'waiting' || [...state.sources, ...state.consumers].some((port) => port.status === 'waiting'));
 
-export type NetworkToggle = { kind: 'source'; id: SourceId; enabled: boolean } | { kind: 'consumer'; id: ConsumerId; enabled: boolean };
+/**
+ * The network picture, kept live by events. `pollUntil` (Unix ms) also reads it every two
+ * seconds until then while a port is still waiting, for changes the hub settles without an event;
+ * with `always`, whatever the ports say (a switch whose answer may never come back).
+ */
+export const useNetwork = (pollUntil = 0, always = false) =>
+  useQuery({
+    queryKey: keys.network,
+    queryFn: api.network.get,
+    ...live,
+    refetchInterval: (query) => (Date.now() < pollUntil && (always || hasWaiting(query.state.data)) ? 2000 : false),
+  });
+
+export type NetworkToggle =
+  | { kind: 'source'; id: SourceId; enabled: boolean }
+  | { kind: 'consumer'; id: ConsumerId; enabled: boolean }
+  | { kind: 'usb'; role: UsbRole }
+  | { kind: 'expose'; id: ExposeId; enabled: boolean };
+
+/** Choosing the exit or opting out of mesh internet changes the network-wide picture too. */
+const touchesSharing = (toggle: NetworkToggle) => (toggle.kind === 'source' || toggle.kind === 'consumer') && (toggle.id === 'mesh_peers' || toggle.id === 'mesh_gateway');
 
 export function useNetworkToggle() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (toggle: NetworkToggle) =>
-      toggle.kind === 'source' ? api.network.setSource(toggle.id, toggle.enabled) : api.network.setConsumer(toggle.id, toggle.enabled),
+      toggle.kind === 'usb'
+        ? api.network.setUsbRole(toggle.role)
+        : toggle.kind === 'expose'
+          ? api.network.setExpose(toggle.id, toggle.enabled)
+          : toggle.kind === 'source'
+            ? api.network.setSource(toggle.id, toggle.enabled)
+            : api.network.setConsumer(toggle.id, toggle.enabled),
+    onSuccess: (state, toggle) => {
+      client.setQueryData<NetworkState>(keys.network, state);
+      // The Wi-Fi client and the hotspot are the Wi-Fi settings too.
+      if ((toggle.kind === 'source' || toggle.kind === 'consumer') && (toggle.id === 'wifi_client' || toggle.id === 'hotspot')) void client.invalidateQueries({ queryKey: keys.wifi });
+      if (touchesSharing(toggle)) return refreshSharing(client);
+    },
+  });
+}
+
+/** Changes the network this node serves its clients. */
+export function useSetLan() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (lan: ClientLanInput) => api.network.setLan(lan),
     onSuccess: (state) => client.setQueryData<NetworkState>(keys.network, state),
+  });
+}
+
+/** A new exit, or a node opting out, changes this node's picture and the network-wide one. */
+function refreshSharing(client: QueryClient) {
+  return Promise.all([client.invalidateQueries({ queryKey: keys.sharing }), client.invalidateQueries({ queryKey: keys.network })]);
+}
+
+/**
+ * Internet sharing across the network. Pass `enabled` false for hubs whose network state has no
+ * `sharing` (they answer `not_found`); an error also stops the polling.
+ */
+export const useNetworkSharing = (enabled = true) =>
+  useQuery({
+    queryKey: keys.sharing,
+    queryFn: api.network.sharing,
+    enabled,
+    retry: false,
+    staleTime: 10_000,
+    refetchInterval: (query) => (query.state.status === 'error' ? false : 30_000),
+  });
+
+/**
+ * Makes one node the exit for the whole network, or turns sharing off with none (admin device).
+ * `generation` is the one the choice was made on: the hub refuses it if the settings changed since.
+ */
+export function useSetExit() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ exit, generation }: { exit: string | null; generation: number }) => api.network.setExits(exit === null ? [] : [exit], generation),
+    onSettled: () => refreshSharing(client),
   });
 }
 
@@ -533,17 +607,6 @@ export function useStopVpnCapture() {
     onSuccess: (capture) => client.setQueryData(keys.vpnCapture, capture),
   });
 }
-
-/** Changes to how the VPN is shared; each one reloads the tunnel's state. */
-function useVpnWrite<T, R>(write: (input: T) => Promise<R>) {
-  const client = useQueryClient();
-  return useMutation({ mutationFn: write, onSuccess: () => client.invalidateQueries({ queryKey: keys.vpn }) });
-}
-
-export const useUpdateVpnSettings = () => useVpnWrite((patch: VpnSharePatch) => api.vpn.updateSettings(patch));
-export const useSetVpnRoutes = () => useVpnWrite((advertised: string[]) => api.vpn.setRoutes(advertised));
-export const useSetVpnUplink = () => useVpnWrite((input: VpnUplinkInput) => api.vpn.setUplink(input));
-export const useSetVpnGateway = () => useVpnWrite((input: VpnGatewayInput) => api.vpn.setGateway(input));
 
 /* ── push-to-talk ── */
 

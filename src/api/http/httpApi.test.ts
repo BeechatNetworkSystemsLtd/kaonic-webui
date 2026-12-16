@@ -167,6 +167,41 @@ describe('requests', () => {
       ['POST', '/network/wifi/networks', { ssid: 'Hidden', password: null, hidden: true }],
     ]);
   });
+
+  it('sets the exits on the generation read, keeping the opt-outs, and passes the hub’s refusals on', async () => {
+    const exit = '5f1c9a0be27d4c318a66d0f4b9e3a172';
+    const { api, calls } = makeApi({
+      'GET /auth/state': { body: AUTH },
+      'PUT /network/sharing': [
+        { body: { generation: 8, exits: [exit], opt_out: ['aa218405d913034dad13901206590ff9'], can_edit: true, nodes: [] } },
+        { status: 409, body: { code: 'stale_generation', message: 'The settings changed: they are generation 9 now.' } },
+        { status: 409, body: { code: 'exit_unsupported', message: 'kaonold runs a hub too old to be the exit.' } },
+      ],
+    });
+    await api.network.setExits([exit], 7);
+    const put = calls.at(-1)!;
+    // No `opt_out`: the hub keeps the signed opt-outs as they are.
+    expect(put.body).toEqual({ exits: [exit] });
+    expect(put.headers['If-Match']).toBe('7');
+    expect(put.headers['X-Kaonic-CSRF']).toBe('token-1');
+    await expect(api.network.setExits([], 8)).rejects.toMatchObject({ code: 'conflict', reason: 'stale_generation' });
+    await expect(api.network.setExits([exit], 9)).rejects.toMatchObject({ code: 'conflict', reason: 'exit_unsupported', message: 'kaonold runs a hub too old to be the exit.' });
+    await api.network.setExits([exit]).catch(() => undefined);
+    expect(calls.at(-1)!.headers['If-Match']).toBeUndefined();
+  });
+
+  it('switches the USB port with the role alone and shows a refused client network with its field', async () => {
+    const { api, calls } = makeApi({
+      'GET /auth/state': { body: AUTH },
+      'PATCH /network': [
+        { body: NETWORK },
+        { status: 400, body: { code: 'lan_mode', message: 'Use auto or custom.', details: { fields: { mode: 'Use auto or custom.' } } } },
+      ],
+    });
+    await api.network.setUsbRole('upstream');
+    expect(calls.at(-1)!.body).toEqual({ usb_role: 'upstream' });
+    await expect(api.network.setLan({ mode: 'auto' })).rejects.toMatchObject({ code: 'validation_failed', reason: 'lan_mode', fields: { mode: 'Use auto or custom.' } });
+  });
 });
 
 const BAND_STATS: WireRadioBandStats = {
@@ -320,6 +355,22 @@ describe('model mapping', () => {
     expect(packet).toEqual({ seq: 1, tsUs: 1_000_000_123, direction: 'tx', peerId: null, peerCodename: null, flood: true, len: 84, data: Uint8Array.from([0x45, 0, 0, 0x54]), verdict: 'dropped', reason: 'rate_limited' });
     const pcap = await api.vpn.capturePcap();
     expect(new TextDecoder().decode(await pcap.arrayBuffer())).toBe('PCAPDATA');
+  });
+
+  it('pings a mesh address with a count and maps the series, or an older hub\'s single answer', async () => {
+    const { api, calls } = makeApi({
+      'GET /auth/state': { body: AUTH },
+      'POST /vpn/ping': [
+        { body: { ok: true, latency_ms: 41.5, sent: 4, received: 3, rtts_ms: [31.4, null, 52, 41.1], min_ms: 31.4, avg_ms: 41.5, max_ms: 52 } },
+        { body: { ok: false, latency_ms: null } },
+        { status: 422, body: { code: 'not_on_mesh', message: '8.8.8.8 is not on the mesh VPN.', details: { fields: { address: '8.8.8.8 is not on the mesh VPN.' } } } },
+      ],
+    });
+    expect(await api.vpn.ping('10.77.4.2')).toEqual({ ok: true, sent: 4, received: 3, rttsMs: [31.4, null, 52, 41.1], minMs: 31.4, avgMs: 41.5, maxMs: 52 });
+    expect(calls.find((call) => call.method === 'POST' && call.path === '/vpn/ping')!.body).toEqual({ address: '10.77.4.2', count: 4 });
+    expect(await api.vpn.ping('10.77.4.3', 1)).toEqual({ ok: false, sent: 1, received: 0, rttsMs: [null], minMs: null, avgMs: null, maxMs: null });
+    expect(calls.filter((call) => call.path === '/vpn/ping').at(-1)!.body).toEqual({ address: '10.77.4.3', count: 1 });
+    await expect(api.vpn.ping('8.8.8.8')).rejects.toMatchObject({ code: 'validation_failed', reason: 'not_on_mesh', fields: { address: expect.any(String) } });
   });
 
   it('maps push-to-talk state, settings and sessions, and its live topics', async () => {
@@ -572,18 +623,6 @@ describe('remote management', () => {
     expect(calls.at(-1)!.body).toEqual({ codename: 'abcd1234' });
   });
 
-  it('turns a node\'s uplink and gateway on over the mesh', async () => {
-    const { api, calls } = makeApi({
-      'GET /auth/state': { body: AUTH },
-      'PUT /peers/dd/remote/vpn/uplink': { body: { enabled: true, active: true, peer_id: 'aa', routes: ['0.0.0.0/0'], default_route: true, detail: 'Through aa.', gateways: [] } },
-      'PUT /peers/ee/remote/vpn/gateway': { body: { enabled: true, active: true, egress_interface: 'wlan0', routes: ['0.0.0.0/0'], available_interfaces: ['wlan0'], detail: null } },
-    });
-    expect(await api.nodes.setUplink('dd', { enabled: true, peerId: 'aa', defaultRoute: true, routes: [] })).toMatchObject({ enabled: true, active: true, peerId: 'aa' });
-    expect(calls.at(-1)!.body).toEqual({ enabled: true, peer_id: 'aa', default_route: true, routes: [] });
-    expect(await api.nodes.setGateway('ee', { enabled: true, egressInterface: null, routes: ['0.0.0.0/0'] })).toMatchObject({ enabled: true, egressInterface: 'wlan0' });
-    expect(calls.at(-1)!.body).toEqual({ enabled: true, egress_interface: null, routes: ['0.0.0.0/0'] });
-  });
-
   it('opens a shell with a ticket bought with the password', async () => {
     const hub = fakeHub({ 'GET /auth/state': { body: AUTH }, 'POST /peers/dd/remote/shell/ticket': { body: { ticket: 'abc', expires_in_secs: 30 } } });
     const urls: string[] = [];
@@ -594,6 +633,95 @@ describe('remote management', () => {
     expect(urls).toEqual(['dd?ticket=abc&cols=90&rows=30']);
     FakeSocket.last().open();
     await expect(opening).resolves.toBeDefined();
+  });
+});
+
+describe('network sharing', () => {
+  const NEWER = {
+    ...NETWORK,
+    active_source: 'satellite',
+    sources: [...NETWORK.sources, { id: 'satellite', enabled: true, status: 'active', detail: 'From space' }],
+    consumers: [...NETWORK.consumers, { id: 'lora_bridge', enabled: false, status: 'off', detail: 'Off', clients: 0 }],
+    usb_role: 'upstream',
+    usb_upstream: { id: 'usb_computer_internet', enabled: true, status: 'active', detail: 'Internet from the computer on USB (192.168.7.1)' },
+    sharing: { generation: 7, exits: ['aa'], role: 'user', exit_id: 'aa', exit_codename: '5fyqm458', internet: 'captive', can_edit: true },
+  } satisfies WireNetworkState;
+
+  it('reads older hubs, and leaves out what it does not know from newer ones', async () => {
+    const { api } = makeApi({ 'GET /auth/state': { body: AUTH }, 'GET /network': [{ body: NETWORK }, { body: NEWER }] });
+    expect(await api.network.get()).toMatchObject({ usbRole: null, usbUpstream: null, sharing: null });
+
+    const newer = await api.network.get();
+    expect(newer.sources.map((source) => source.id)).toEqual(['wifi_client']);
+    expect(newer.consumers.map((consumer) => consumer.id)).toEqual(['hotspot']);
+    expect(newer.activeSource).toBeNull();
+    expect(newer.usbRole).toBe('upstream');
+    expect(newer.usbUpstream).toEqual({ enabled: true, status: 'active', detail: 'Internet from the computer on USB (192.168.7.1)' });
+    expect(newer.sharing).toEqual({ generation: 7, exits: ['aa'], role: 'user', exitId: 'aa', exitCodename: '5fyqm458', internet: 'unknown', canEdit: true });
+  });
+
+  it('reads where the mesh reaches the upstream networks, and switches it per port', async () => {
+    const mesh = { enabled: true, network: '192.168.1.0/24', mapped: '10.79.63.0/24', detail: 'Reachable from every Kaonic as 10.79.63.0/24.' };
+    const off = { enabled: false, network: '192.168.7.0/24', mapped: null, detail: 'Switched off: not reachable from the mesh.' };
+    const MAPPED = { ...NEWER, sources: [{ ...NETWORK.sources[0]!, mesh }], usb_upstream: { ...NEWER.usb_upstream, mesh: off } } satisfies WireNetworkState;
+    const { api, calls } = makeApi({ 'GET /auth/state': { body: AUTH }, 'GET /network': { body: MAPPED }, 'PATCH /network': { body: NETWORK }, 'PATCH /peers/aa/remote/network': { body: NETWORK } });
+
+    const state = await api.network.get();
+    expect(state.sources[0]!.mesh).toEqual(mesh);
+    expect(state.usbUpstream!.mesh).toEqual(off);
+
+    await api.network.setExpose('wifi_client', false);
+    expect(calls.at(-1)).toMatchObject({ method: 'PATCH', path: '/network', body: { expose: { wifi_client: false } } });
+    await api.network.setExpose('usb_computer_internet', true);
+    expect(calls.at(-1)!.body).toEqual({ expose: { usb_computer_internet: true } });
+    // Older hubs send no `mesh`: the field stays out.
+    expect('mesh' in (await api.network.setExpose('wifi_client', true)).sources[0]!).toBe(false);
+  });
+
+  it('sets the USB role by name and reads the network-wide view', async () => {
+    const { api, calls } = makeApi({
+      'GET /auth/state': { body: AUTH },
+      'PATCH /network': { body: NETWORK },
+      'PUT /network/sharing': { body: { generation: 8, exits: ['aa'], opt_out: [], can_edit: true, nodes: [] } },
+      'GET /network/sharing': {
+        body: { generation: 7, exits: ['aa'], opt_out: ['bb'], can_edit: false, nodes: [{ id: 'aa', codename: 'kaonaaaa', generation: 7, role: 'exit', internet: 'online', applied: true, error: null, last_heard_ts: 1797340472 }, { id: 'bb', codename: 'kaonbbbb', generation: null, role: 'unknown', internet: 'unknown', applied: false, error: 'unsupported', last_heard_ts: null }] },
+      },
+    });
+    await api.network.setUsbRole('upstream');
+    expect(calls.at(-1)!.body).toEqual({ usb_role: 'upstream' });
+    await api.network.setExits(['aa']);
+    expect(calls.at(-1)).toMatchObject({ method: 'PUT', path: '/network/sharing', body: { exits: ['aa'] } });
+    expect(await api.network.sharing()).toEqual({
+      generation: 7,
+      exits: ['aa'],
+      optOut: ['bb'],
+      canEdit: false,
+      nodes: [
+        { id: 'aa', codename: 'kaonaaaa', generation: 7, role: 'exit', internet: 'online', applied: true, error: null, lastHeardTs: 1797340472 },
+        { id: 'bb', codename: 'kaonbbbb', generation: null, role: 'unknown', internet: 'unknown', applied: false, error: 'unsupported', lastHeardTs: null },
+      ],
+    });
+  });
+
+  it('reads the client network, with no mode from older hubs (they cannot change it), and changes it', async () => {
+    const CUSTOM = { ...NETWORK, lan: { mode: 'custom', address: '192.168.50.1', prefix: 24, subnet: '192.168.50.0/24', setup_address: '192.168.10.1', conflict: 'peer' } } satisfies WireNetworkState;
+    const { api, calls } = makeApi({
+      'GET /auth/state': { body: AUTH },
+      'GET /network': { body: NETWORK },
+      'PATCH /network': [
+        { body: CUSTOM },
+        { status: 400, body: { code: 'lan_setup_overlap', message: 'Overlaps the setup network.', details: { fields: { address: 'Overlaps the setup network.' } } } },
+      ],
+    });
+    expect((await api.network.get()).lan).toEqual({ mode: null, address: '192.168.10.1', prefix: 24, subnet: '192.168.10.0/24', setupAddress: '192.168.10.1', conflict: null, detail: null });
+    const state = await api.network.setLan({ mode: 'custom', address: '192.168.50.1', prefix: 24 });
+    expect(calls.at(-1)!.body).toEqual({ lan: { mode: 'custom', address: '192.168.50.1', prefix: 24 } });
+    expect(state.lan).toEqual({ mode: 'custom', address: '192.168.50.1', prefix: 24, subnet: '192.168.50.0/24', setupAddress: '192.168.10.1', conflict: 'peer', detail: null });
+    await expect(api.network.setLan({ mode: 'custom', address: '192.168.10.1', prefix: 24 })).rejects.toMatchObject({
+      code: 'validation_failed',
+      reason: 'lan_setup_overlap',
+      fields: { address: 'Overlaps the setup network.' },
+    });
   });
 });
 

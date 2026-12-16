@@ -79,19 +79,157 @@ describe('mock hub', () => {
     expect((await api.auth.state()).authenticated).toBe(true);
   });
 
-  it('keeps the USB port to one role and prevents a mesh internet loop', async () => {
+  it('serves an automatic or a chosen client network, checked as the hub checks it', async () => {
+    const api = fresh();
+    await api.auth.setup(setup);
+    expect((await api.network.get()).lan).toMatchObject({ mode: 'auto', setupAddress: '192.168.10.1', conflict: null, detail: null });
+
+    let state = await api.network.setLan({ mode: 'custom', address: '192.168.50.1', prefix: 24 });
+    expect(state.lan).toEqual({ mode: 'custom', address: '192.168.50.1', prefix: 24, subnet: '192.168.50.0/24', setupAddress: '192.168.10.1', conflict: null, detail: null });
+
+    await expect(api.network.setLan({ mode: 'custom', address: '192.168.10.5', prefix: 24 })).rejects.toMatchObject({ code: 'validation_failed', reason: 'lan_setup_overlap', fields: { address: expect.any(String) } });
+    await expect(api.network.setLan({ mode: 'custom', address: '192.168.1.20', prefix: 24 })).rejects.toMatchObject({ reason: 'lan_interface_overlap' });
+    await expect(api.network.setLan({ mode: 'custom', address: '192.168.60.1', prefix: 31 })).rejects.toMatchObject({ reason: 'lan_prefix', fields: { prefix: expect.any(String) } });
+    state = await api.network.setLan({ mode: 'custom', address: '192.168.22.9', prefix: 24 });
+    expect(state.lan.conflict).toBe('peer');
+    expect((await api.network.setLan({ mode: 'auto' })).lan.mode).toBe('auto');
+  });
+
+  it('keeps the USB port to one role, and leaves the exit to the admin', async () => {
     const api = fresh();
     await api.auth.setup(setup);
 
     let state = await api.network.setSource('usb_phone', true);
     expect(state.consumers.find((c) => c.id === 'usb_computer')?.enabled).toBe(false);
 
-    state = await api.network.setConsumer('mesh_peers', true);
-    expect(state.consumers.find((c) => c.id === 'mesh_peers')?.status).toBe('waiting');
+    // The computer gives the port an address a moment later: until then the card waits.
+    state = await api.network.setUsbRole('upstream');
+    expect(state).toMatchObject({ usbRole: 'upstream', usbUpstream: { enabled: true, status: 'waiting' } });
+    expect(state.consumers.find((c) => c.id === 'usb_computer')?.enabled).toBe(false);
+    state = await api.network.setConsumer('usb_computer', true);
+    expect(state).toMatchObject({ usbRole: 'client', usbUpstream: { enabled: false } });
 
-    state = await api.network.setSource('mesh_gateway', true);
-    expect(state.consumers.find((c) => c.id === 'mesh_peers')?.enabled).toBe(false);
+    // A member device cannot choose the exit.
+    await expect(api.network.setConsumer('mesh_peers', true)).rejects.toMatchObject({ code: 'forbidden', reason: 'admin_only', message: 'Only the Kaonic Admin can choose the exit.' });
+    await expect(api.network.setExits([])).rejects.toMatchObject({ reason: 'admin_only' });
+    expect((await api.network.sharing()).canEdit).toBe(false);
+
+    // Mesh internet is on unless the node opts out.
+    state = await api.network.get();
+    expect(state.sources.find((s) => s.id === 'mesh_gateway')).toMatchObject({ enabled: true, status: 'active' });
     expect(state.activeSource).toBe('mesh_gateway');
+    state = await api.network.setSource('mesh_gateway', false);
+    expect(state.sources.find((s) => s.id === 'mesh_gateway')?.enabled).toBe(false);
+    expect((await api.network.sharing()).optOut).toEqual([(await api.device.get()).identityHash]);
+  });
+
+  it('maps the Wi-Fi network into the mesh while switched on', async () => {
+    const api = fresh();
+    await api.auth.setup(adminSetup);
+    await api.network.setSource('wifi_client', true);
+    await api.wifi.join({ ssid: 'Office', password: 'office-password' });
+    let wifi = (await api.network.get()).sources.find((s) => s.id === 'wifi_client')!;
+    expect(wifi.mesh).toMatchObject({ enabled: true, network: '192.168.1.0/24', mapped: '10.79.63.0/24' });
+
+    wifi = (await api.network.setExpose('wifi_client', false)).sources.find((s) => s.id === 'wifi_client')!;
+    expect(wifi.mesh).toEqual({ enabled: false, network: '192.168.1.0/24', mapped: null, detail: 'Switched off: not reachable from the mesh.' });
+    expect((await api.vpn.get()).settings).toMatchObject({ exposeWifi: false, exposeUsb: true, exposePool: '10.79.0.0/16' });
+  });
+
+  it('maps the USB upstream network into the mesh once the computer gives an address', async () => {
+    vi.useFakeTimers();
+    try {
+      const api = fresh();
+      await api.auth.setup(setup);
+      expect((await api.network.setUsbRole('upstream')).usbUpstream!.mesh).toMatchObject({ enabled: true, network: null, mapped: null });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect((await api.network.get()).usbUpstream!.mesh).toMatchObject({ network: '192.168.7.0/24', mapped: '10.79.12.0/24' });
+      expect((await api.network.setExpose('usb_computer_internet', false)).usbUpstream!.mesh).toMatchObject({ enabled: false, mapped: null });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lets the admin pick the exit node, and explains nodes that cannot take the settings', async () => {
+    const api = fresh();
+    await api.auth.setup(adminSetup);
+    const peers = await api.peers.list();
+    const ridge = peers.find((peer) => peer.tag === 'Ridge relay')!;
+    const vehicle = peers.find((peer) => peer.tag === 'Vehicle 2')!;
+
+    const before = await api.network.sharing();
+    expect(before.exits).toEqual([ridge.id]);
+    expect(before.canEdit).toBe(true);
+    // The network-wide view knows a node on an old hub only as one that cannot take the settings.
+    expect(before.nodes.find((node) => node.id === 'aa218405d913034dad13901206590ff9')).toMatchObject({ role: 'unknown', generation: null, error: 'unsupported' });
+
+    // Picking a node in the chooser makes it the only exit node; none turns sharing off.
+    await api.network.setExits([vehicle.id]);
+    expect(await api.network.sharing()).toMatchObject({ exits: [vehicle.id], generation: before.generation + 1 });
+    await api.network.setExits([]);
+    expect((await api.network.get()).sources.find((s) => s.id === 'mesh_gateway')).toMatchObject({ status: 'off', detail: 'No exit is chosen for the network' });
+  });
+
+  it('answers sharing changes the way the hub does: generation check, too-old exits, opt-outs kept', async () => {
+    const api = fresh();
+    await api.auth.setup(adminSetup);
+    const peers = await api.peers.list();
+    const vehicle = peers.find((peer) => peer.tag === 'Vehicle 2')!;
+    const baseCamp = peers.find((peer) => peer.tag === 'Base camp')!;
+    const tooOld = 'aa218405d913034dad13901206590ff9';
+    const self = (await api.device.get()).identityHash;
+
+    await api.network.setSource('mesh_gateway', false);
+    const before = await api.network.sharing();
+    await expect(api.network.setExits([vehicle.id], before.generation - 1)).rejects.toMatchObject({ code: 'conflict', reason: 'stale_generation' });
+    await expect(api.network.setExits([tooOld], before.generation)).rejects.toMatchObject({ code: 'conflict', reason: 'exit_unsupported' });
+    expect(await api.network.sharing()).toMatchObject({ generation: before.generation, exits: before.exits });
+    await api.network.setExits([vehicle.id], before.generation);
+    expect(await api.network.sharing()).toMatchObject({ generation: before.generation + 1, exits: [vehicle.id], optOut: [self] });
+
+    // Base camp's Wi-Fi shows a sign-in page: not counted as internet, so as an exit it is standby.
+    const heard = (await api.network.sharing()).nodes.find((node) => node.id === baseCamp.id)!;
+    expect(heard).toMatchObject({ internet: 'needs_sign_in', role: 'user' });
+    await api.network.setExits([baseCamp.id]);
+    expect((await api.network.sharing()).nodes.find((node) => node.id === baseCamp.id)).toMatchObject({ role: 'standby' });
+    // Nobody is named as the exit in use while none has working internet.
+    await api.network.setSource('mesh_gateway', true);
+    const mine = await api.network.get();
+    expect(mine.sharing).toMatchObject({ exitId: null });
+  });
+
+  it('reports a node with its own internet as own, the mesh not needed, and probes a new upstream first', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const api = fresh();
+      await api.auth.setup(adminSetup);
+      let state = await api.network.setUsbRole('upstream');
+      vi.setSystemTime(Date.now() + 4500);
+      state = await api.network.get();
+      expect(state.usbUpstream).toMatchObject({ status: 'active' });
+      expect(state.sharing).toMatchObject({ internet: 'unknown' });
+      vi.setSystemTime(Date.now() + 3000);
+      state = await api.network.get();
+      expect(state.sharing).toMatchObject({ internet: 'online', role: 'own', exitId: null });
+      expect(state.sources.find((source) => source.id === 'mesh_gateway')).toMatchObject({ status: 'standby', detail: 'Not needed: this node has internet of its own' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps waiting for USB tethering however long the device takes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const api = createMockApi({ latencyMs: 0, storage: memoryStore(), usbComputerShares: false });
+      await api.auth.setup(setup);
+      let state = await api.network.setUsbRole('upstream');
+      expect(state.usbUpstream).toMatchObject({ status: 'waiting', detail: expect.stringContaining('not saved yet') });
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      state = await api.network.get();
+      expect(state).toMatchObject({ usbRole: 'upstream', usbUpstream: { enabled: true, status: 'waiting' } });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('installs a plugin package, updates it from a newer one, and refuses other files', async () => {
@@ -247,35 +385,6 @@ describe('mock hub', () => {
     }
   });
 
-  it('shares one node\'s internet with others, and refuses a node that would be gateway and user at once', async () => {
-    vi.useFakeTimers();
-    try {
-      const api = fresh();
-      await api.auth.setup(adminSetup);
-      const trusted = (await api.peers.list()).filter((peer) => peer.list === 'whitelist' && peer.online);
-      const [source, user] = [trusted[0]!, trusted[1]!];
-      const off = (await api.nodes.details(user.id)).sharing!;
-      expect(off.uplink.enabled).toBe(false);
-
-      const gatewayOn = api.nodes.setGateway(source.id, { enabled: true, egressInterface: null, routes: ['0.0.0.0/0'] });
-      await vi.runAllTimersAsync();
-      expect(await gatewayOn).toMatchObject({ enabled: true });
-      const uplinkOn = api.nodes.setUplink(user.id, { enabled: true, peerId: source.id, defaultRoute: true, routes: [] });
-      await vi.runAllTimersAsync();
-      expect(await uplinkOn).toMatchObject({ enabled: true, peerId: source.id, active: true });
-      const details = api.nodes.details(user.id);
-      await vi.runAllTimersAsync();
-      expect((await details).sharing!.uplink.enabled).toBe(true);
-
-      const both = api.nodes.setUplink(source.id, { enabled: true, peerId: user.id, defaultRoute: true, routes: [] });
-      const refused = expect(both).rejects.toMatchObject({ code: 'validation_failed' });
-      await vi.runAllTimersAsync();
-      await refused;
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('fails a job on a node that is out of range instead of leaving it hanging', async () => {
     vi.useFakeTimers();
     try {
@@ -418,5 +527,20 @@ describe('mock hub', () => {
     const moved = (await api.radio.bands()).find((band) => band.id === 'a_24')!;
     expect(moved.usedBy).toContain('mesh');
     expect(moved.config).toEqual(a24.config);
+  });
+
+  it('pings tunnel addresses only, with a reply per probe or a loss', async () => {
+    const api = fresh();
+    await api.auth.setup(setup);
+    const node = (await api.vpn.get()).peers.find((peer) => peer.tunnelIp && peer.state === 'active')!;
+    const ping = await api.vpn.ping(node.tunnelIp!, 6);
+    expect([ping.sent, ping.rttsMs.length]).toEqual([6, 6]);
+    expect(ping.received).toBe(ping.rttsMs.filter((rtt) => rtt !== null).length);
+    for (const rtt of ping.rttsMs.filter((rtt) => rtt !== null)) {
+      expect(rtt).toBeGreaterThanOrEqual(20);
+      expect(rtt).toBeLessThanOrEqual(80);
+    }
+    await expect(api.vpn.ping('8.8.8.8')).rejects.toMatchObject({ code: 'validation_failed', reason: 'not_on_mesh' });
+    await expect(api.vpn.ping(node.tunnelIp!, 11)).rejects.toMatchObject({ code: 'validation_failed', fields: { count: expect.any(String) } });
   });
 });

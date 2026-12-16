@@ -17,6 +17,7 @@ import {
   toFrame,
   toMetrics,
   toNetwork,
+  toSharingView,
   toNodeDetails,
   toNodeJob,
   fromPttSettings,
@@ -38,21 +39,18 @@ import {
   toTraffic,
   toVpn,
   toVpnCapture,
+  toVpnPing,
   toVpnCapturedPacket,
   toVpnPacket,
   toWifi,
-  fromVpnGateway,
-  fromVpnSharePatch,
-  fromVpnUplink,
-  toVpnGateway,
-  toVpnUplink,
 } from './convert';
 import { toBootImage, toBootJob, toBootStaged, toBootState, toOsJob, toOsState, type WireBootImage, type WireBootStaged, type WireBootJob, type WireBootState, type WireOsState } from './boot';
 import { hubNow } from '@/lib/hubClock';
 import { createEventStream, type EventStream } from './events';
 import { createPttAudioSocket } from './pttAudio';
 import { createRemoteShell } from './remoteShell';
-import { BASE_URL, createTransport, type Transport } from './request';
+import { createHttpSpeedTest } from './speedTest';
+import { BASE_URL, createTransport, type RequestOptions, type Transport } from './request';
 import type {
   WireAuthState,
   WireRadioTest,
@@ -62,6 +60,7 @@ import type {
   WireMeshPacket,
   WireNetworkPatch,
   WireNetworkState,
+  WireSharingView,
   WirePeer,
   WireHubJob,
   WirePlugin,
@@ -90,13 +89,12 @@ import type {
   WireTrafficSample,
   WireUpdatePackage,
   WireVpnCapture,
+  WireVpnPing,
   WireVpnCapturedPacket,
   WireVpnPacket,
   WireVpnState,
   WireWifiConfig,
   WireWifiScanResults,
-  WireVpnGateway,
-  WireVpnUplink,
 } from './wire';
 
 /*
@@ -326,7 +324,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HubApi {
   }
 
   /** A request that changes something: needs the session's CSRF token. */
-  async function write<T>(method: string, url: string, body?: unknown, requestOptions?: { timeoutMs?: number }): Promise<T> {
+  async function write<T>(method: string, url: string, body?: unknown, requestOptions?: RequestOptions): Promise<T> {
     if (!transport.csrfToken()) await authState();
     try {
       return await transport.request<T>(method, url, body, requestOptions);
@@ -531,6 +529,12 @@ export function createHttpApi(options: HttpApiOptions = {}): HubApi {
       setSource: async (id, enabled) => toNetwork(await write<WireNetworkState>('PATCH', '/network', { sources: { [id]: enabled } } satisfies WireNetworkPatch)),
       setConsumer: async (id, enabled) =>
         toNetwork(await write<WireNetworkState>('PATCH', '/network', { consumers: { [id]: enabled } } satisfies WireNetworkPatch)),
+      setUsbRole: async (role) => toNetwork(await write<WireNetworkState>('PATCH', '/network', { usb_role: role } satisfies WireNetworkPatch)),
+      setExpose: async (id, enabled) => toNetwork(await write<WireNetworkState>('PATCH', '/network', { expose: { [id]: enabled } } satisfies WireNetworkPatch)),
+      setLan: async (lan) => toNetwork(await write<WireNetworkState>('PATCH', '/network', { lan } satisfies WireNetworkPatch)),
+      sharing: async () => toSharingView(await get<WireSharingView>('/network/sharing')),
+      setExits: async (exits, generation) =>
+        void (await write<unknown>('PUT', '/network/sharing', { exits }, generation === undefined ? undefined : { headers: { 'If-Match': String(generation) } })),
     },
 
     wifi: {
@@ -607,12 +611,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HubApi {
       stopCapture: async () => toVpnCapture(await write<WireVpnCapture>('POST', '/vpn/capture/stop')),
       capturePackets: async (after, limit = 500) => (await get<WireVpnCapturedPacket[]>(`/vpn/capture/packets?after=${after}&limit=${limit}`)).map(toVpnCapturedPacket),
       capturePcap: () => transport.download('/vpn/capture.pcap'),
-      updateSettings: async (patch) => toVpn(await write<WireVpnState>('PATCH', '/vpn/settings', fromVpnSharePatch(patch))),
-      setRoutes: async (advertised) => {
-        await write<unknown>('PUT', '/vpn/routes', { advertised });
-      },
-      setUplink: async (input) => toVpnUplink(await write<WireVpnUplink>('PUT', '/vpn/uplink', fromVpnUplink(input))),
-      setGateway: async (input) => toVpnGateway(await write<WireVpnGateway>('PUT', '/vpn/gateway', fromVpnGateway(input))),
+      // Each probe waits up to 5 s for its reply, a second after the last.
+      ping: async (address, count = 4) => toVpnPing(await write<WireVpnPing>('POST', '/vpn/ping', { address, count }, { timeoutMs: (count + 15) * 1000 })),
     },
 
     media: {
@@ -676,6 +676,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HubApi {
       setList: async (id, list) => toPeer(await write<WirePeer>('PUT', path`/peers/${id}/list`, { list })),
     },
 
+    speedTest: createHttpSpeedTest(get, write),
+
     nodes: {
       details: async (id) => toNodeDetails(await get<WireRemoteDevice>(path`/peers/${id}/remote/device`)),
       async uploadUpdate(file, password, onProgress) {
@@ -696,8 +698,6 @@ export function createHttpApi(options: HttpApiOptions = {}): HubApi {
       async setCodename(id, codename) {
         await write<unknown>('PUT', path`/peers/${id}/remote/codename`, { codename });
       },
-      setUplink: async (id, input) => toVpnUplink(await write<WireVpnUplink>('PUT', path`/peers/${id}/remote/vpn/uplink`, fromVpnUplink(input))),
-      setGateway: async (id, input) => toVpnGateway(await write<WireVpnGateway>('PUT', path`/peers/${id}/remote/vpn/gateway`, fromVpnGateway(input))),
       async openShell(id, password, size, handlers) {
         // The password buys a one-time ticket; the socket carries it, as it cannot carry the CSRF header.
         const { ticket } = await write<{ ticket: string }>('POST', path`/peers/${id}/remote/shell/ticket`, { password });

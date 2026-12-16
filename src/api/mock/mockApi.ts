@@ -1,16 +1,20 @@
 import { createMockBoot } from './mockBoot';
 import { createMockOs } from './mockOs';
+import { createMockSpeedTest } from './mockSpeedTest';
 import { createMockCapture } from './mockVpnCapture';
 import type { ConnectionState, HubApi } from '../client';
 import { ApiError } from '../errors';
 import type {
   AdaptationEntry,
+  ClientLan,
+  ClientLanInput,
   AdminSecret,
   Telemetry,
   CoreProgramId,
   BootMode,
   BootSlotId,
   ConsumerId,
+  ExposeId,
   HubEvents,
   HotspotConfig,
   KernelInstallOptions,
@@ -21,14 +25,17 @@ import type {
   Modulation,
   NetworkConsumer,
   NetworkSource,
+  PortMesh,
   NetworkState,
   NodeDetails,
-  NodeSharing,
-  VpnGateway,
-  VpnUplink,
   NodeJob,
   NodeList,
   Peer,
+  InternetProbe,
+  NetworkSharing,
+  NetworkSharingView,
+  SharingRole,
+  UsbRole,
   PackageUpload,
   PluginAction,
   RadioBand,
@@ -53,16 +60,14 @@ import type {
   WifiNetworkPatch,
   WifiScanEntry,
   VpnCaptureOptions,
+  VpnPing,
   VpnRemoteRoute,
-  VpnGatewayInput,
   VpnShareSettings,
-  VpnSharePatch,
-  VpnUplinkInput,
   MediaSession,
   MediaStartRequest,
 } from '../types';
 import { maxTxPower, testPayload, testProblems } from '../radioLimits';
-import { checkAdvertised, checkGateway, checkSharePatch, checkUplink, type FieldErrors } from '../vpnShare';
+import { checkClientLan, DEFAULT_MESH_NETWORKS, networksOverlap, parseIpv4, SETUP_ADDRESS, subnetOf } from '../clientLan';
 import { createMockPtt } from './mockPtt';
 import { createMockShell } from './mockShell';
 import { DEFAULT_PTT_SETTINGS } from '../pttSettings';
@@ -99,6 +104,8 @@ export interface MockOptions {
   installerRunning?: boolean;
   /** How long a hub update takes to restart the hub, in ms. */
   hubRestartMs?: number;
+  /** False: the device on USB shares no internet, so USB tethering never gets an address. */
+  usbComputerShares?: boolean;
 }
 
 /** The mock device's serial number, as on its label. */
@@ -315,22 +322,6 @@ export function createMockApi(options: MockOptions = {}): HubApi {
   const RUNNING_TEXT: Record<NodeJob['kind'], string> = { update: 'Sending the update', radio: 'Applying radio settings', restart: 'Restarting', ptt: 'Applying talk settings' };
   const DONE_TEXT: Record<NodeJob['kind'], string> = { update: 'Updated', radio: 'Radio settings applied', restart: 'Restarted', ptt: 'Talk settings applied' };
   /** Each managed node's talk settings, as the mock's nodes keep them. */
-  /** Each managed node's internet sharing, as the admin set it. The first node seeded has internet of its own. */
-  const nodeSharing = new Map<string, { uplink: VpnUplinkInput; gateway: VpnGatewayInput }>();
-  const sharingOf = (id: string) => {
-    if (!nodeSharing.has(id)) nodeSharing.set(id, { uplink: { enabled: false, peerId: null, defaultRoute: true, routes: [] }, gateway: { enabled: false, egressInterface: null, routes: ['0.0.0.0/0'] } });
-    return nodeSharing.get(id)!;
-  };
-  const nodeSharingView = (id: string): NodeSharing => {
-    const { uplink, gateway } = sharingOf(id);
-    const internet = peers.find((peer) => peer.list === 'whitelist')?.id === id;
-    const through = uplink.peerId === null ? undefined : peers.find((peer) => peer.id === uplink.peerId);
-    return {
-      uplink: { ...uplink, routes: [...uplink.routes], active: uplink.enabled, detail: uplink.enabled ? `Through ${through?.codename ?? 'this device'}.` : null, gateways: [] },
-      gateway: { ...gateway, routes: [...gateway.routes], active: gateway.enabled && internet, availableInterfaces: ['wlan0'], detail: gateway.enabled ? (internet ? 'Forwarding for the mesh through wlan0.' : 'No uplink to share.') : null },
-      internet,
-    };
-  };
   const nodePtt = new Map<string, PttSettings>();
   const pttOf = (id: string) => {
     if (!nodePtt.has(id)) nodePtt.set(id, { ...DEFAULT_PTT_SETTINGS });
@@ -446,6 +437,7 @@ export function createMockApi(options: MockOptions = {}): HubApi {
     installer.reset();
     resetSwitches();
     resetWifi();
+    resetSharing();
     jobs = [];
     jobEffects.clear();
     remoteBands.clear();
@@ -557,49 +549,246 @@ export function createMockApi(options: MockOptions = {}): HubApi {
     return config;
   }
 
+  /* ── internet sharing ── */
+
+  /**
+   * The admin-signed network settings: the exits in priority order and the nodes that
+   * opted out of mesh internet. Ridge relay is the exit; Base camp is out of reach and
+   * last heard an older generation; one node runs a hub too old to know about any of it.
+   */
+  const RIDGE = '5f1c9a0be27d4c318a66d0f4b9e3a172';
+  const BASE_CAMP = 'e7d40b92a6f14c85b3190a7c5e2f8d61';
+  const TOO_OLD = 'aa218405d913034dad13901206590ff9';
+  let sharingSettings = { generation: 3, exits: [RIDGE], optOut: new Set<string>() };
+  /** The USB port of this device. In the upstream role, the computer gives it an address a few seconds after the switch. */
+  let usbRole: UsbRole = 'client';
+  /** The client network as chosen; automatic is this node's pool /24. */
+  let clientLan: { mode: 'auto' } | { mode: 'custom'; address: string; prefix: number } = { mode: 'auto' };
+  /** The Wi-Fi client's network, which a custom one may not overlap; and other nodes' networks. */
+  const MOCK_WIFI_NETWORK = '192.168.1.0/24';
+  const MOCK_PEER_NETWORKS = ['192.168.21.0/24', '192.168.22.0/24', '192.168.23.0/24'];
+
+  function lanState(): ClientLan {
+    if (clientLan.mode === 'auto') return { mode: 'auto', address: '10.78.23.1', prefix: 24, subnet: '10.78.23.0/24', setupAddress: SETUP_ADDRESS, conflict: null, detail: null };
+    const { address, prefix } = clientLan;
+    const subnet = subnetOf(parseIpv4(address) ?? 0, prefix);
+    const conflict = networksOverlap(subnet, MOCK_WIFI_NETWORK) ? 'local' : MOCK_PEER_NETWORKS.some((network) => networksOverlap(subnet, network)) ? 'peer' : null;
+    return { mode: 'custom', address, prefix, subnet, setupAddress: SETUP_ADDRESS, conflict, detail: null };
+  }
+
+  /** `PATCH /network` with `lan`: checked as the hub checks it, the Wi-Fi client's network included. */
+  function setLan(lan: ClientLanInput) {
+    if (lan.mode === 'custom') {
+      const refusal = checkClientLan(lan.address, lan.prefix, DEFAULT_MESH_NETWORKS);
+      const subnet = subnetOf(parseIpv4(lan.address) ?? 0, lan.prefix);
+      const problem =
+        refusal ??
+        (networksOverlap(subnet, MOCK_WIFI_NETWORK) ? { code: 'lan_interface_overlap', field: 'address', message: `${subnet} overlaps ${MOCK_WIFI_NETWORK}, which this node is on through wlan0.` } : null);
+      if (problem) throw new ApiError('validation_failed', problem.message, { [problem.field]: problem.message }, problem.code);
+      clientLan = { mode: 'custom', address: lan.address.trim(), prefix: lan.prefix };
+    } else {
+      clientLan = { mode: 'auto' };
+    }
+  }
+  let usbRoleSince = 0;
+  const USB_ADDRESS_MS = 4000;
+  /** Without an address from the device on USB by then, the port goes back to USB sharing. */
+  /** The probe's first answer comes this long after the upstream comes up. */
+  const PROBE_MS = 3000;
+  const usbShares = options.usbComputerShares ?? true;
+  const usbAddressed = () => usbRole === 'upstream' && usbShares && Date.now() - usbRoleSince >= USB_ADDRESS_MS;
+  /** USB tethering that got no address in time falls back to USB sharing, as the hub does. */
+  function resetSharing() {
+    sharingSettings = { generation: 3, exits: [RIDGE], optOut: new Set() };
+    usbRole = 'client';
+  }
+
+  const selfId = () => persisted?.identityHash ?? bootIdentity();
+  const isAdminDevice = () => (persisted?.mode ?? 'admin') === 'admin';
+  const nameOf = (id: string) => (id === selfId() ? (persisted?.codename ?? 'kaonic00') : (peers.find((peer) => peer.id === id)?.codename ?? id.slice(0, 8)));
+  const reachable = (id: string) => id === selfId() || peers.some((peer) => peer.id === id && peer.online);
+  /**
+   * A node's own upstream as its probe sees it. This device: not probed without an upstream or
+   * just after one comes up. Base camp's Wi-Fi shows a sign-in page.
+   */
+  let wifiSeen: string | null | undefined;
+  let wifiUpSince = 0;
+  function probeOf(id: string): InternetProbe {
+    if (id !== selfId()) return id === BASE_CAMP ? 'needs_sign_in' : id === RIDGE ? 'online' : 'unknown';
+    const ssid = joinedWifi()?.ssid ?? null;
+    if (ssid !== wifiSeen) {
+      // Up at start counts as probed long ago; a network joined later is probed from now.
+      wifiUpSince = wifiSeen === undefined ? 0 : Date.now();
+      wifiSeen = ssid;
+    }
+    const since = usbAddressed() ? usbRoleSince + USB_ADDRESS_MS : ssid !== null ? wifiUpSince : null;
+    if (since === null || Date.now() - since < PROBE_MS) return 'unknown';
+    return 'online';
+  }
+  /** Working internet of its own: Wi-Fi or a computer on USB, and the probe says it works. */
+  const ownInternet = (id: string) => probeOf(id) === 'online';
+  /** The exit in use: the first one in reach with internet to share. */
+  const activeExit = () => sharingSettings.exits.find((id) => reachable(id) && ownInternet(id)) ?? null;
+
+  /** As the hub means it: a listed exit is `exit` with working internet, `standby` without. */
+  function roleOf(id: string): SharingRole {
+    if (sharingSettings.exits.includes(id)) return ownInternet(id) ? 'exit' : 'standby';
+    if (ownInternet(id)) return 'own';
+    if (sharingSettings.optOut.has(id) || sharingSettings.exits.length === 0) return 'none';
+    return 'user';
+  }
+
+  const users = () => [selfId(), ...whitelistedOnline().map((peer) => peer.id)].filter((id) => id !== TOO_OLD && roleOf(id) === 'user').length;
+
+  /** The exit a node takes internet through: users, and listed exits without internet of their own. */
+  const exitFor = (id: string) => {
+    const role = roleOf(id);
+    return role === 'user' || role === 'standby' ? activeExit() : null;
+  };
+
+  /** `sources.mesh_gateway`, in the hub's words. */
+  function meshGatewayPort(id: string): NetworkSource {
+    const exit = exitFor(id);
+    const role = roleOf(id);
+    if (sharingSettings.optOut.has(id)) return { id: 'mesh_gateway', enabled: false, status: 'off', detail: 'Off: this node takes no internet from the mesh' };
+    if (exit) return { id: 'mesh_gateway', enabled: true, status: 'active', detail: `Through ${nameOf(exit)}` };
+    if (role === 'exit') return { id: 'mesh_gateway', enabled: true, status: 'off', detail: 'Off while this node is the exit: it shares its own internet' };
+    if (role === 'own') return { id: 'mesh_gateway', enabled: true, status: 'standby', detail: 'Not needed: this node has internet of its own' };
+    if (sharingSettings.exits.length === 0) return { id: 'mesh_gateway', enabled: true, status: 'off', detail: 'No exit is chosen for the network' };
+    return { id: 'mesh_gateway', enabled: true, status: 'waiting', detail: 'No exit with working internet is in reach' };
+  }
+
+  /** `consumers.mesh_peers`, in the hub's words. */
+  function meshPeersPort(id: string): NetworkConsumer {
+    if (!sharingSettings.exits.includes(id)) return { id: 'mesh_peers', enabled: false, status: 'off', detail: 'Off', clients: 0 };
+    if (roleOf(id) !== 'exit') return { id: 'mesh_peers', enabled: true, status: 'waiting', detail: 'No working internet to share', clients: 0 };
+    return { id: 'mesh_peers', enabled: true, status: 'active', detail: "Sharing this node's internet with the mesh", clients: users() };
+  }
+
+  function sharingStateOf(id: string): NetworkSharing {
+    const exit = exitFor(id);
+    return {
+      generation: sharingSettings.generation,
+      exits: [...sharingSettings.exits],
+      role: roleOf(id),
+      exitId: exit,
+      exitCodename: exit ? nameOf(exit) : null,
+      internet: probeOf(id),
+      canEdit: id === selfId() && isAdminDevice(),
+    };
+  }
+
+  /** An upstream port's network as the mesh sees it: mapped only while switched on and connected. */
+  function portMesh(enabled: boolean, network: string | null, mapped: string): PortMesh {
+    if (!enabled) return { enabled, network, mapped: null, detail: 'Switched off: not reachable from the mesh.' };
+    if (!network) return { enabled, network: null, mapped: null, detail: 'Not connected: no network to reach.' };
+    return { enabled, network, mapped, detail: `Reachable from every Kaonic as ${mapped}.` };
+  }
+
+  /** `pending`: the upstream role is not saved yet (no lease so far), as the hub says it. */
+  function usbPorts(role: UsbRole, carrier: boolean, expose: boolean, pending = false): Pick<NetworkState, 'usbRole' | 'usbUpstream'> & { computer: NetworkConsumer } {
+    const mesh = portMesh(expose, role === 'upstream' && carrier ? '192.168.7.0/24' : null, '10.79.12.0/24');
+    const waiting = pending
+      ? 'Waiting for tethering (not saved yet)'
+      : 'Nothing on USB';
+    return {
+      usbRole: role,
+      usbUpstream:
+        role === 'upstream'
+          ? { enabled: true, status: carrier ? 'active' : 'waiting', detail: carrier ? 'Connected (192.168.7.1)' : waiting, mesh }
+          : { enabled: false, status: 'off', detail: 'Off', mesh },
+      computer:
+        role === 'upstream'
+          ? { id: 'usb_computer', enabled: false, status: 'off', detail: 'The USB port takes internet from the computer', clients: 0 }
+          : { id: 'usb_computer', enabled: true, status: carrier ? 'active' : 'waiting', detail: carrier ? 'A computer is on USB' : 'No computer on USB', clients: carrier ? 1 : 0 },
+    };
+  }
+
   function networkState(): NetworkState {
-    const gateway = whitelistedOnline()[0];
-    const sourceInfo: Record<SourceId, { healthy: boolean; ready: string; waiting: string }> = {
-      wifi_client: {
-        healthy: joinedWifi() !== null,
-        ready: joinedWifi() ? `"${joinedWifi()!.ssid}" at ${joinedWifi()!.signalDbm} dBm` : '',
-        waiting: savedWifi.length === 0 ? 'No network chosen yet' : 'No saved network in range',
-      },
-      usb_phone: { healthy: false, ready: 'Phone connected', waiting: 'Waiting for a phone. Plug it in and turn on Ethernet tethering.' },
-      mesh_gateway: {
-        healthy: gateway !== undefined,
-        ready: gateway ? `Through ${gateway.codename}` : '',
-        waiting: 'No whitelisted device is sharing internet',
-      },
+    const self = selfId();
+    const wifiJoined = joinedWifi();
+    const wifiPort: NetworkSource = !enabledSources.has('wifi_client')
+      ? { id: 'wifi_client', enabled: false, status: 'off', detail: 'Off' }
+      : wifiJoined
+        ? { id: 'wifi_client', enabled: true, status: 'active', detail: `"${wifiJoined.ssid}" at ${wifiJoined.signalDbm} dBm` }
+        : { id: 'wifi_client', enabled: true, status: 'waiting', detail: savedWifi.length === 0 ? 'No network chosen yet' : 'No saved network in range' };
+    const wifi: NetworkSource = { ...wifiPort, mesh: portMesh(vpnShare.exposeWifi, wifiPort.status === 'active' ? MOCK_WIFI_NETWORK : null, '10.79.63.0/24') };
+    const phone: NetworkSource = enabledSources.has('usb_phone')
+      ? { id: 'usb_phone', enabled: true, status: 'waiting', detail: 'Waiting for a phone. Plug it in and turn on Ethernet tethering.' }
+      : { id: 'usb_phone', enabled: false, status: 'off', detail: 'Off' };
+    const mesh = meshGatewayPort(self);
+    const usb = usbPorts(usbRole, usbRole === 'client' || usbAddressed(), vpnShare.exposeUsb, true);
+    const computer: NetworkConsumer = usbRole === 'client' && !enabledConsumers.has('usb_computer') ? { id: 'usb_computer', enabled: false, status: 'off', detail: 'Off', clients: 0 } : usb.computer;
+    const hotspotPort: NetworkConsumer = enabledConsumers.has('hotspot')
+      ? { id: 'hotspot', enabled: true, status: 'active', detail: hotspot.ssid, clients: 3 }
+      : { id: 'hotspot', enabled: false, status: 'off', detail: 'Off', clients: 0 };
+    // Like the hub, the computer on USB is never named as the active source.
+    const activeSource = wifi.status === 'active' ? 'wifi_client' : usb.usbUpstream?.status === 'active' ? null : mesh.status === 'active' ? 'mesh_gateway' : null;
+    return {
+      activeSource,
+      sources: [wifi, phone, mesh],
+      consumers: [hotspotPort, computer, meshPeersPort(self)],
+      lan: lanState(),
+      usbRole: usb.usbRole,
+      usbUpstream: usb.usbUpstream,
+      sharing: sharingStateOf(self),
     };
-    const order: SourceId[] = ['wifi_client', 'usb_phone', 'mesh_gateway'];
-    const activeSource = order.find((id) => enabledSources.has(id) && sourceInfo[id].healthy) ?? null;
+  }
 
-    const sources: NetworkSource[] = order.map((id) => {
-      const info = sourceInfo[id];
-      if (!enabledSources.has(id)) return { id, enabled: false, status: 'off', detail: 'Off' };
-      if (!info.healthy) return { id, enabled: true, status: 'waiting', detail: info.waiting };
-      return { id, enabled: true, status: id === activeSource ? 'active' : 'standby', detail: info.ready };
-    });
+  /** Adds a node to the exits, after those listed, or takes it off: a new signed generation. */
+  function setExit(id: string, on: boolean) {
+    const exits = sharingSettings.exits;
+    setExits(on ? (exits.includes(id) ? exits : [...exits, id]) : exits.filter((exit) => exit !== id));
+  }
 
-    const meshCount = whitelistedOnline().length;
-    const consumerInfo: Record<ConsumerId, { clients: number; detail: string; waiting?: string }> = {
-      hotspot: { clients: 3, detail: hotspot.ssid },
-      usb_computer: { clients: 1, detail: 'Computer connected' },
-      mesh_peers: {
-        clients: meshCount,
-        detail: 'Sharing this internet connection',
-        waiting: activeSource ? undefined : 'No internet to share yet',
-      },
+  /**
+   * `PUT /network/sharing`: the exits in priority order, signed as a new generation; the
+   * opt-outs stay. Refused when `generation` is not the one held, or an exit never sent a
+   * sharing digest (its hub cannot take the role).
+   */
+  function setExits(exits: string[], generation?: number) {
+    if (!isAdminDevice()) throw new ApiError('forbidden', 'Only the Kaonic Admin can choose the exit.', {}, 'admin_only');
+    if (generation !== undefined && generation !== sharingSettings.generation) {
+      throw new ApiError('conflict', `The network settings changed meanwhile (now generation ${sharingSettings.generation}). Reload and try again.`, {}, 'stale_generation');
+    }
+    const unsupported = exits.find((id) => id === TOO_OLD && !sharingSettings.exits.includes(id));
+    if (unsupported) throw new ApiError('conflict', `${nameOf(unsupported)} runs a hub too old to be the exit: update it first.`, {}, 'exit_unsupported');
+    if (exits.join() === sharingSettings.exits.join()) return;
+    sharingSettings = { ...sharingSettings, exits, generation: sharingSettings.generation + 1 };
+    emit('network', networkState());
+  }
+
+  function setOptOut(id: string, optOut: boolean) {
+    const next = new Set(sharingSettings.optOut);
+    if (optOut) next.add(id);
+    else next.delete(id);
+    sharingSettings = { ...sharingSettings, optOut: next };
+  }
+
+  function sharingView(): NetworkSharingView {
+    const heard = [selfId(), ...peers.filter((peer) => peer.list === 'whitelist').map((peer) => peer.id)];
+    return {
+      generation: sharingSettings.generation,
+      exits: [...sharingSettings.exits],
+      optOut: [...sharingSettings.optOut],
+      canEdit: isAdminDevice(),
+      nodes: heard.map((id) => {
+        const peer = peers.find((candidate) => candidate.id === id);
+        const behind = id === BASE_CAMP;
+        // Its hub never sends a settings digest: the admin knows it only from the node list.
+        if (id === TOO_OLD) return { id, codename: nameOf(id), generation: null, role: 'unknown' as const, internet: 'unknown' as const, applied: false, error: 'unsupported', lastHeardTs: null };
+        return {
+          id,
+          codename: nameOf(id),
+          generation: behind ? 2 : sharingSettings.generation,
+          role: roleOf(id),
+          internet: probeOf(id),
+          applied: true,
+          error: null,
+          lastHeardTs: peer && !peer.online ? peer.lastSeenTs : Math.floor(Date.now() / 1000),
+        };
+      }),
     };
-    const consumers: NetworkConsumer[] = (['hotspot', 'usb_computer', 'mesh_peers'] as const).map((id) => {
-      const info = consumerInfo[id];
-      if (!enabledConsumers.has(id)) return { id, enabled: false, status: 'off', detail: 'Off', clients: 0 };
-      if (info.waiting) return { id, enabled: true, status: 'waiting', detail: info.waiting, clients: 0 };
-      return { id, enabled: true, status: 'active', detail: info.detail, clients: info.clients };
-    });
-
-    return { activeSource, sources, consumers, lan: { address: '192.168.10.1', subnet: '192.168.10.0/24' } };
   }
 
   function findPeer(id: string): Peer {
@@ -903,11 +1092,9 @@ export function createMockApi(options: MockOptions = {}): HubApi {
     lanRouter: 'auto',
     dnsServers: ['1.1.1.1', '8.8.8.8'],
     advertise: [],
-  };
-  let vpnUplink: VpnUplinkInput = { enabled: false, peerId: null, defaultRoute: true, routes: [] };
-  let vpnGateway: VpnGatewayInput = { enabled: false, egressInterface: null, routes: ['0.0.0.0/0'] };
-  const failIf = (errors: FieldErrors) => {
-    if (Object.keys(errors).length) throw new ApiError('validation_failed', 'Check the highlighted fields.', errors);
+    exposeWifi: true,
+    exposeUsb: true,
+    exposePool: '10.79.0.0/16',
   };
   function vpnLans() {
     if (!vpnShare.shareLans) return [];
@@ -920,6 +1107,27 @@ export function createMockApi(options: MockOptions = {}): HubApi {
   function vpnGatewayNodes() {
     return peers.filter((peer) => peer.list === 'whitelist' && peer.tunnelIp && peer.online).slice(0, 1);
   }
+  /** As the hub pings: only tunnel addresses and the LANs other nodes offer, a reply every 20–80 ms, now and then lost. */
+  async function vpnPing(address: string, count: number): Promise<VpnPing> {
+    const ip = parseIpv4(address);
+    if (ip === null) throw new ApiError('validation_failed', 'Check the highlighted fields.', { address: 'Enter an IPv4 address, like 10.20.1.2.' });
+    if (!Number.isInteger(count) || count < 1 || count > 10) throw new ApiError('validation_failed', 'Check the highlighted fields.', { count: 'Use 1 to 10.' });
+    const tunnelled = peers.filter((peer) => peer.list === 'whitelist' && peer.tunnelIp);
+    const inside = (network: string, bits: number) => Math.floor(ip / 2 ** (32 - bits)) === Math.floor(parseIpv4(network)! / 2 ** (32 - bits));
+    const lanOf = tunnelled.findIndex((_, index) => index > 0 && inside(`192.168.${20 + index}.0`, 24));
+    if (!inside('10.20.0.0', 16) && lanOf < 0) {
+      const message = `${address} is not on the mesh VPN. Ping a tunnel address in 10.20.0.0/16 or a network another node offers.`;
+      throw new ApiError('validation_failed', message, { address: message }, 'not_on_mesh');
+    }
+    if (latencyMs > 0) await new Promise((resolve) => setTimeout(resolve, 400 * count));
+    const peer = lanOf >= 0 ? tunnelled[lanOf] : tunnelled.find((candidate) => candidate.tunnelIp === address);
+    const answers = address === '10.20.1.1' || peer?.online === true;
+    const rttsMs = Array.from({ length: count }, () => (answers && Math.random() > 0.1 ? Math.round((20 + Math.random() * 60) * 10) / 10 : null));
+    const got = rttsMs.filter((rtt): rtt is number => rtt !== null);
+    const avg = got.length ? Math.round((got.reduce((sum, rtt) => sum + rtt, 0) / got.length) * 10) / 10 : null;
+    return { ok: got.length > 0, sent: count, received: got.length, rttsMs, minMs: got.length ? Math.min(...got) : null, avgMs: avg, maxMs: got.length ? Math.max(...got) : null };
+  }
+
   function vpnState(): VpnState {
     const rate = (lastTraffic ?? traffic()).channels.vpn;
     vpnTotals.rxBytes += Math.round((rate.rxBps * tickMs) / 8000);
@@ -974,54 +1182,12 @@ export function createMockApi(options: MockOptions = {}): HubApi {
           return routes;
         }),
       },
-      uplink: (() => {
-        const gateways = vpnGatewayNodes().map((peer) => ({ peerId: peer.id, codename: peer.codename, routes: ['0.0.0.0/0'] }));
-        const chosen = gateways.find((gateway) => vpnUplink.peerId === null || gateway.peerId === vpnUplink.peerId);
-        const active = vpnUplink.enabled && chosen !== undefined;
-        return {
-          ...vpnUplink,
-          peerId: vpnUplink.peerId ?? (active ? chosen!.peerId : null),
-          active,
-          detail: !vpnUplink.enabled ? null : active ? `Through ${chosen!.codename}.` : 'No node offers to be a gateway right now.',
-          gateways,
-        };
-      })(),
-      gateway: {
-        ...vpnGateway,
-        active: vpnGateway.enabled,
-        egressInterface: vpnGateway.egressInterface ?? (vpnGateway.enabled ? 'wlan0' : null),
-        availableInterfaces: ['wlan0', 'usb0'],
-        detail: vpnGateway.enabled ? 'Sharing wlan0 with the mesh (NAT).' : null,
-      },
+      uplink: { enabled: false, peerId: null, defaultRoute: true, routes: [], active: false, detail: null, gateways: vpnGatewayNodes().map((peer) => ({ peerId: peer.id, codename: peer.codename, routes: ['0.0.0.0/0'] })) },
+      gateway: { enabled: false, egressInterface: null, routes: ['0.0.0.0/0'], active: false, availableInterfaces: ['wlan0', 'usb0'], detail: null },
       settings: { ...vpnShare, lanInterfaces: [...vpnShare.lanInterfaces], dnsServers: [...vpnShare.dnsServers], advertise: [...vpnShare.advertise] },
       mtu: 792,
       lastError: null,
     };
-  }
-
-  function updateVpnSettings(patch: VpnSharePatch): VpnState {
-    failIf(checkSharePatch(patch));
-    Object.assign(vpnShare, patch);
-    return vpnState();
-  }
-
-  function setVpnRoutes(advertised: string[]) {
-    failIf(checkAdvertised(advertised));
-    vpnShare.advertise = [...advertised];
-  }
-
-  function setVpnUplink(input: VpnUplinkInput) {
-    failIf(checkUplink(input));
-    if (input.enabled && vpnGateway.enabled) failIf({ enabled: 'This node is a gateway: it cannot use another one\'s uplink at the same time.' });
-    vpnUplink = { ...input, routes: [...input.routes] };
-    return vpnState().uplink;
-  }
-
-  function setVpnGateway(input: VpnGatewayInput) {
-    failIf(checkGateway(input));
-    if (input.enabled && vpnUplink.enabled) failIf({ enabled: "This node uses another node's uplink: turn that off first." });
-    vpnGateway = { ...input, routes: [...input.routes] };
-    return vpnState().gateway;
   }
 
   // The mock device's clock: a few hours off and not valid, like a board without a battery clock.
@@ -1399,27 +1565,53 @@ export function createMockApi(options: MockOptions = {}): HubApi {
     network: {
       get: authed(networkState),
       setSource: authed((id: SourceId, enabled: boolean) => {
-        if (enabled) {
+        if (id === 'mesh_gateway') {
+          setOptOut(selfId(), !enabled);
+        } else if (enabled) {
           enabledSources.add(id);
           // The single USB port is either a computer or a phone.
           if (id === 'usb_phone') enabledConsumers.delete('usb_computer');
-          // A device cannot take internet from the mesh and give it back.
-          if (id === 'mesh_gateway') enabledConsumers.delete('mesh_peers');
         } else {
           enabledSources.delete(id);
         }
         return networkState();
       }),
       setConsumer: authed((id: ConsumerId, enabled: boolean) => {
-        if (enabled) {
+        if (id === 'mesh_peers') {
+          setExit(selfId(), enabled);
+        } else if (enabled) {
           enabledConsumers.add(id);
-          if (id === 'usb_computer') enabledSources.delete('usb_phone');
-          if (id === 'mesh_peers') enabledSources.delete('mesh_gateway');
+          if (id === 'usb_computer') {
+            enabledSources.delete('usb_phone');
+            usbRole = 'client';
+          }
         } else {
           enabledConsumers.delete(id);
         }
         return networkState();
       }),
+      setUsbRole: authed((role: UsbRole) => {
+        if (role !== usbRole) usbRoleSince = Date.now();
+        usbRole = role;
+        if (role === 'client') enabledConsumers.add('usb_computer');
+        else enabledSources.delete('usb_phone');
+        return networkState();
+      }),
+      setExpose: authed((id: ExposeId, enabled: boolean) => {
+        if (id === 'wifi_client') vpnShare.exposeWifi = enabled;
+        else vpnShare.exposeUsb = enabled;
+        const state = networkState();
+        emit('network', state);
+        return state;
+      }),
+      setLan: authed((lan: ClientLanInput) => {
+        setLan(lan);
+        const state = networkState();
+        emit('network', state);
+        return state;
+      }),
+      sharing: authed(sharingView),
+      setExits: authed((exits: string[], generation?: number) => void setExits(exits, generation)),
     },
 
     wifi: {
@@ -1735,16 +1927,19 @@ export function createMockApi(options: MockOptions = {}): HubApi {
         if (!persisted?.loggedIn) throw new ApiError('unauthenticated', 'Sign in to continue.');
         return vpnCapture.pcap();
       },
-      updateSettings: authed(updateVpnSettings),
-      setRoutes: authed(setVpnRoutes),
-      setUplink: authed(setVpnUplink),
-      setGateway: authed(setVpnGateway),
+      ping: async (address: string, count: number = 4) => {
+        await wait();
+        if (!persisted?.loggedIn) throw new ApiError('unauthenticated', 'Sign in to continue.');
+        return vpnPing(address, count);
+      },
     },
 
     peers: {
       list: authed(() => peers),
       setList: authed(setList),
     },
+
+    speedTest: createMockSpeedTest(authed, managed),
 
     nodes: {
       details: authed((id: string): NodeDetails => {
@@ -1765,7 +1960,11 @@ export function createMockApi(options: MockOptions = {}): HubApi {
           bands: bandsOf(id),
           metrics: { cpuPercent: 12 + (peer.codename.charCodeAt(3) % 30), ramUsedMb: 150, ramTotalMb: 427, fsFreeMb: 2310, fsTotalMb: 3520, uptimeSecs, battery },
           ptt: { ...pttOf(id) },
-          sharing: nodeSharingView(id),
+          sharing: {
+            uplink: { enabled: false, peerId: null, defaultRoute: true, routes: [], active: false, detail: null, gateways: [] },
+            gateway: { enabled: false, egressInterface: null, routes: ['0.0.0.0/0'], active: false, availableInterfaces: ['wlan0'], detail: null },
+            internet: peers.find((peer) => peer.list === 'whitelist')?.id === id,
+          },
         };
       }),
       uploadUpdate: authed((file: File, _password: string, onProgress?: (fraction: number) => void) => {
@@ -1806,22 +2005,6 @@ export function createMockApi(options: MockOptions = {}): HubApi {
         if (!peer.online) throw new ApiError('unavailable', `${peer.codename} is out of range.`);
         peer.codename = codename;
         emit('peers', peers);
-      }),
-      setUplink: authed((id: string, input: VpnUplinkInput): VpnUplink => {
-        const peer = managed(id);
-        if (!peer.online) throw new ApiError('unavailable', `${peer.codename} is out of range.`);
-        failIf(checkUplink(input));
-        if (input.enabled && sharingOf(id).gateway.enabled) failIf({ enabled: "This node is a gateway: it cannot use another one's uplink at the same time." });
-        sharingOf(id).uplink = { ...input, routes: [...input.routes] };
-        return nodeSharingView(id).uplink;
-      }),
-      setGateway: authed((id: string, input: VpnGatewayInput): VpnGateway => {
-        const peer = managed(id);
-        if (!peer.online) throw new ApiError('unavailable', `${peer.codename} is out of range.`);
-        failIf(checkGateway(input));
-        if (input.enabled && sharingOf(id).uplink.enabled) failIf({ enabled: "This node uses another node's uplink: turn that off first." });
-        sharingOf(id).gateway = { ...input, routes: [...input.routes] };
-        return nodeSharingView(id).gateway;
       }),
       async openShell(id, password, _size, handlers) {
         await wait();

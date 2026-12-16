@@ -3,6 +3,7 @@ import { createHttpApi } from './http/httpApi';
 
 export type * from './client';
 export type * from './types';
+export type * from './speedTest';
 export { ApiError, errorMessage, isApiError, validationFields } from './errors';
 
 /*

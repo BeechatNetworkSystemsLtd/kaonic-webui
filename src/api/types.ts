@@ -110,6 +110,8 @@ export interface NetworkSource {
   status: PortStatus;
   /** One line for the card, e.g. `"Office" at -58 dBm` or `Waiting for phone`. */
   detail: string;
+  /** Only on the Wi-Fi client; absent from older hubs. */
+  mesh?: PortMesh;
 }
 
 export interface NetworkConsumer {
@@ -121,12 +123,123 @@ export interface NetworkConsumer {
   clients: number;
 }
 
+/** The USB port's role: `client` serves a computer on USB, `upstream` takes internet from it. One port, one role. */
+export type UsbRole = 'client' | 'upstream';
+
+/** The USB port as an internet source (the `upstream` role). */
+export interface UsbUpstream {
+  enabled: boolean;
+  status: PortStatus;
+  detail: string;
+  /** Absent from older hubs. */
+  mesh?: PortMesh;
+}
+
+/** The upstream ports whose network the mesh can reach. */
+export type ExposeId = 'wifi_client' | 'usb_computer_internet';
+
+/**
+ * An upstream port's network as seen from the mesh: mapped 1:1 into a /24 of the mesh pool,
+ * so 192.168.1.134 is 10.79.63.134 from any node.
+ */
+export interface PortMesh {
+  /** The setting: reachable from the mesh when connected. */
+  enabled: boolean;
+  /** The network on the port; null while not connected. */
+  network: string | null;
+  /** What the mesh sees; null when not exposed (switched off, not connected, or refused). */
+  mapped: string | null;
+  /** Why it is or is not reachable, in a sentence. */
+  detail: string;
+}
+
+/**
+ * A node's part in network-wide internet sharing. `exit`: a listed exit whose internet works.
+ * `standby`: a listed exit without working internet, using another exit meanwhile. `user`:
+ * takes internet from an exit. `own`: has internet of its own. `none`: neither. `unknown`:
+ * never heard from.
+ */
+export type SharingRole = 'exit' | 'user' | 'own' | 'none' | 'standby' | 'unknown';
+
+/** What a node's own internet check found. */
+export type InternetProbe = 'online' | 'needs_sign_in' | 'offline' | 'unknown';
+
+/** Internet sharing as one node applies it, from the admin-signed network settings. */
+export interface NetworkSharing {
+  /** 0: no network settings yet. */
+  generation: number;
+  /** Exit nodes in priority order; empty: sharing off. */
+  exits: string[];
+  role: SharingRole;
+  /** The exit in use, for a node that takes internet from the mesh; null while none is in reach. */
+  exitId: string | null;
+  exitCodename: string | null;
+  internet: InternetProbe;
+  /** This is the admin device, which signs the network settings. */
+  canEdit: boolean;
+}
+
 export interface NetworkState {
-  /** The source that carries internet traffic now, if any. */
+  /**
+   * The source that carries internet traffic now, if any. The USB upstream is not named here;
+   * see `usbUpstream`. Whether the internet behind it works is `sharing.internet`.
+   */
   activeSource: SourceId | null;
   sources: NetworkSource[];
   consumers: NetworkConsumer[];
-  lan: { address: string; subnet: string };
+  lan: ClientLan;
+  /** Null from hubs that do not report it. */
+  usbRole: UsbRole | null;
+  usbUpstream: UsbUpstream | null;
+  /** Null from hubs without network-wide sharing (0.4.1 and older). */
+  sharing: NetworkSharing | null;
+}
+
+/**
+ * The network a node serves its clients (hotspot, LAN, USB computer). `auto`: its own /24 from
+ * the mesh's pool. `custom`: one chosen by the user.
+ */
+export interface ClientLan {
+  /** Null from hubs that cannot change it (0.4.1 and older). */
+  mode: 'auto' | 'custom' | null;
+  /** The node's address on it: the gateway its clients get. */
+  address: string;
+  prefix: number;
+  subnet: string;
+  /** Always reachable for setup and recovery. */
+  setupAddress: string;
+  /** A custom network the mesh cannot route: another node (`peer`) or another interface of this node (`local`) is on an overlapping one. */
+  conflict: 'peer' | 'local' | null;
+  /** Why a custom network is not served yet; null otherwise. */
+  detail: string | null;
+}
+
+/** A new client network. */
+export type ClientLanInput = { mode: 'auto' } | { mode: 'custom'; address: string; prefix: number };
+
+/** One node as the network-wide sharing view knows it. */
+export interface SharingNode {
+  id: string;
+  codename: string;
+  /** The settings generation it applies; null when never heard. */
+  generation: number | null;
+  role: SharingRole;
+  internet: InternetProbe;
+  applied: boolean;
+  /** Why it does not follow the settings: `unsupported` (its hub is too old), `vpn_off`, `failed`, or another the hub reports. */
+  error: string | null;
+  /** Unix seconds; null when never heard. */
+  lastHeardTs: number | null;
+}
+
+/** Internet sharing across the whole network: the signed settings and every node heard of. */
+export interface NetworkSharingView {
+  generation: number;
+  exits: string[];
+  /** Nodes that do not take internet from the mesh. */
+  optOut: string[];
+  canEdit: boolean;
+  nodes: SharingNode[];
 }
 
 /* ── Wi-Fi ── */
@@ -915,9 +1028,12 @@ export interface VpnShareSettings {
   dnsServers: string[];
   /** Extra prefixes advertised as they are. */
   advertise: string[];
+  /** The Wi-Fi client's and the USB upstream's networks are reachable from the mesh. */
+  exposeWifi: boolean;
+  exposeUsb: boolean;
+  /** Where those networks get their mesh /24s, e.g. "10.79.0.0/16". */
+  exposePool: string;
 }
-
-export type VpnSharePatch = Partial<Omit<VpnShareSettings, 'advertise'>>;
 
 /** Using another node as the internet gateway. */
 export interface VpnUplink {
@@ -932,14 +1048,6 @@ export interface VpnUplink {
   gateways: Array<{ peerId: string; codename: string; routes: string[] }>;
 }
 
-export interface VpnUplinkInput {
-  enabled: boolean;
-  /** Null: the first node offering. */
-  peerId: string | null;
-  defaultRoute: boolean;
-  routes: string[];
-}
-
 /** This device sharing its own uplink (NAT) with the mesh. */
 export interface VpnGateway {
   enabled: boolean;
@@ -948,13 +1056,6 @@ export interface VpnGateway {
   routes: string[];
   availableInterfaces: string[];
   detail: string | null;
-}
-
-export interface VpnGatewayInput {
-  enabled: boolean;
-  /** Null: the interface of the default route. */
-  egressInterface: string | null;
-  routes: string[];
 }
 
 export interface VpnState {
@@ -988,6 +1089,19 @@ export interface VpnPacket {
   sport: number | null;
   dport: number | null;
   len: number;
+}
+
+/** A short series of pings over the mesh VPN. Times are in ms. */
+export interface VpnPing {
+  /** Any reply came back. */
+  ok: boolean;
+  sent: number;
+  received: number;
+  /** Per probe; null when lost. */
+  rttsMs: Array<number | null>;
+  minMs: number | null;
+  avgMs: number | null;
+  maxMs: number | null;
 }
 
 /** The tunnel packet capture behind the VPN page. Admin only. */

@@ -82,16 +82,50 @@ export type WireSourceId = 'wifi_client' | 'usb_phone' | 'mesh_gateway';
 export type WireConsumerId = 'hotspot' | 'usb_computer' | 'mesh_peers';
 export type WirePortState = 'active' | 'standby' | 'waiting' | 'off';
 
+/** Ids are plain strings: a newer hub may send ones this UI does not know. */
 export interface WireNetworkState {
-  active_source: WireSourceId | null;
-  sources: Array<{ id: WireSourceId; enabled: boolean; status: WirePortState; detail: string }>;
-  consumers: Array<{ id: WireConsumerId; enabled: boolean; status: WirePortState; detail: string; clients: number }>;
-  lan: { address: string; subnet: string };
+  active_source: string | null;
+  sources: Array<{ id: string; enabled: boolean; status: WirePortState; detail: string; mesh?: WirePortMesh }>;
+  consumers: Array<{ id: string; enabled: boolean; status: WirePortState; detail: string; clients?: number }>;
+  /** Older hubs send only `address` and `subnet`. */
+  lan: { address: string; subnet: string; mode?: 'auto' | 'custom'; prefix?: number; setup_address?: string; conflict?: 'peer' | 'local' | null; detail?: string | null };
+  usb_role?: 'client' | 'upstream';
+  usb_upstream?: { id: string; enabled: boolean; status: WirePortState; detail: string; mesh?: WirePortMesh };
+  sharing?: WireNetworkSharing;
+}
+
+/** Sent for the Wi-Fi client and the USB upstream by hubs that map their networks into the mesh. */
+export interface WirePortMesh {
+  enabled: boolean;
+  network: string | null;
+  mapped: string | null;
+  detail: string;
+}
+
+export interface WireNetworkSharing {
+  generation: number;
+  exits: Hash[];
+  role: string;
+  exit_id: Hash | null;
+  exit_codename: string | null;
+  internet: string;
+  can_edit: boolean;
 }
 
 export interface WireNetworkPatch {
   sources?: Partial<Record<WireSourceId, boolean>>;
   consumers?: Partial<Record<WireConsumerId, boolean>>;
+  usb_role?: 'client' | 'upstream';
+  lan?: { mode: 'auto' } | { mode: 'custom'; address: string; prefix: number };
+  expose?: { wifi_client?: boolean; usb_computer_internet?: boolean };
+}
+
+export interface WireSharingView {
+  generation: number;
+  exits: Hash[];
+  opt_out: Hash[];
+  can_edit: boolean;
+  nodes: Array<{ id: Hash; codename: string; generation: number | null; role: string; internet: string; applied: boolean; error: string | null; last_heard_ts: number | null }>;
 }
 
 export type WireWifiProblem = 'wrong_password' | 'not_found' | 'rejected' | 'timeout' | 'no_address';
@@ -117,7 +151,7 @@ export interface WireWifiConfig {
     problem: WireWifiProblem | null;
     retry_ts: number | null;
   }>;
-  hotspot: { enabled: boolean; ssid: string; password: string | null; open: boolean };
+  hotspot: { ssid: string; password: string | null; enabled?: boolean; open?: boolean };
   antenna: 'internal' | 'external';
   antenna_supported: boolean;
 }
@@ -416,6 +450,20 @@ export interface WireVpnShareSettings {
   lan_router: 'auto' | 'always' | 'never';
   dns_servers: string[];
   advertise?: string[];
+  expose_wifi?: boolean;
+  expose_usb?: boolean;
+  expose_pool?: string;
+}
+
+export interface WireVpnPing {
+  ok: boolean;
+  latency_ms: number | null;
+  sent?: number;
+  received?: number;
+  rtts_ms?: Array<number | null>;
+  min_ms?: number | null;
+  avg_ms?: number | null;
+  max_ms?: number | null;
 }
 
 export interface WireVpnCapture {
