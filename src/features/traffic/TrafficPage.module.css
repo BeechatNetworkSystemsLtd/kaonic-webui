@@ -129,6 +129,25 @@
 .frames tbody tr[data-kind='corrupt'] {
   background: var(--danger-soft);
 }
+.ping {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s2);
+}
+.pingBad {
+  color: var(--danger);
+}
+.settingsOk {
+  font-variant-numeric: tabular-nums;
+}
+.settingsWarn {
+  color: var(--warn);
+}
+.check {
+  color: var(--ok);
+  font-weight: 600;
+}
 .rate {
   display: block;
   font-size: var(--text-xs);

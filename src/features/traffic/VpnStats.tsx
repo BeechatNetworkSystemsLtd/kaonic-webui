@@ -1,8 +1,10 @@
 import { Link } from 'react-router';
-import type { VpnPeer, VpnState } from '@/api';
+import type { NetworkSharingView, VpnPeer, VpnState } from '@/api';
 import { useVpn, useVpnPackets } from '@/data/queries';
-import { formatBytes, formatClock, formatRate } from '@/lib/format';
-import { Badge, EmptyState, KeyValues, LoadError, Notice, Panel, Skeleton, Status, type Tone } from '@/ui';
+import { formatBytes, formatClock, formatRate, shortHash } from '@/lib/format';
+import { Badge, Button, EmptyState, KeyValues, LoadError, Notice, Panel, Skeleton, Status, type Tone } from '@/ui';
+import { formatMs, pingText, usePings } from '@/features/vpn/ping';
+import { settingsStatus } from '@/features/vpn/settingsStatus';
 import { InOut } from './RadioStats';
 import { TrafficChart } from './TrafficChart';
 import styles from './TrafficPage.module.css';
@@ -72,8 +74,12 @@ export function VpnStats({ windowMs }: { windowMs: number }) {
   );
 }
 
-/** The nodes at the other end of the tunnel. Also on the VPN page. */
-export function VpnPeers({ peers }: { peers: VpnPeer[] }) {
+/**
+ * The nodes at the other end of the tunnel. Also on the VPN page, where `ping` adds a Ping
+ * button to each and `sharing` (null when the hub does not report it) a network-settings column.
+ */
+export function VpnPeers({ peers, ping = false, sharing }: { peers: VpnPeer[]; ping?: boolean; sharing?: NetworkSharingView | null }) {
+  const pings = usePings();
   if (peers.length === 0) return <p className={styles.muted}>No node is on the tunnel yet.</p>;
   return (
     <div className={styles.scroll}>
@@ -88,16 +94,29 @@ export function VpnPeers({ peers }: { peers: VpnPeer[] }) {
             <th scope="col" className={styles.number}>Sent</th>
             <th scope="col" className={styles.number}>Round trip</th>
             <th scope="col" className={styles.number} title="Packets sent again because no receipt came">Resent</th>
+            {sharing !== undefined ? (
+              <th scope="col" title="The network settings generation the node runs">
+                Settings
+              </th>
+            ) : null}
+            {ping ? (
+              <th scope="col" className={styles.number}>
+                <span className="visually-hidden">Ping</span>
+              </th>
+            ) : null}
           </tr>
         </thead>
         <tbody>
           {peers.map((peer) => {
             const state = PEER_STATE[peer.state];
+            const pinged = pings.pings[peer.peerId];
+            const pingedMs = pinged?.result?.avgMs ?? null;
+            const settings = settingsStatus(sharing?.nodes.find((node) => node.id === peer.peerId), sharing ?? null);
             return (
               <tr key={peer.peerId}>
-                <th scope="row" title={peer.peerId}>
-                  {peer.codename}
-                  {peer.isGateway ? <Badge tone="accent">Gateway</Badge> : null}
+                <th scope="row" className="mono" title={peer.codename ? `${peer.codename} · ${peer.peerId}` : peer.peerId}>
+                  {shortHash(peer.peerId)}
+                  {peer.isGateway ? <Badge tone="accent">Exit node</Badge> : null}
                 </th>
                 <td className="num">{peer.tunnelIp ?? '–'}</td>
                 <td title={peer.lastError ?? undefined}>
@@ -111,10 +130,37 @@ export function VpnPeers({ peers }: { peers: VpnPeer[] }) {
                   {formatBytes(peer.counters.txBytes)}
                   <span className={styles.rate}>{formatRate(peer.counters.txBps)}</span>
                 </td>
-                <td className={`${styles.number} num`}>{peer.arq?.rttMs != null ? `${peer.arq.rttMs} ms` : '–'}</td>
+                <td className={`${styles.number} num`}>
+                  {peer.arq?.rttMs != null ? `${peer.arq.rttMs} ms` : pingedMs !== null ? <span title="Average of the last ping">{formatMs(pingedMs)}</span> : '–'}
+                </td>
                 <td className={`${styles.number} num`} title={peer.arq ? `${peer.arq.fastResent} fast, ${peer.arq.givenUp} given up, ${peer.arq.duplicates} duplicates` : undefined}>
                   {peer.arq ? peer.arq.resent : '–'}
                 </td>
+                {sharing !== undefined ? (
+                  <td>
+                    <SettingsCell status={settings} />
+                  </td>
+                ) : null}
+                {ping ? (
+                  <td className={styles.number}>
+                    <span className={styles.ping}>
+                      <span aria-live="polite" className={pinged?.error || pinged?.result?.ok === false ? styles.pingBad : 'num'} title={pinged?.result ? pingDetail(pinged.result.rttsMs) : undefined}>
+                        {pinged?.running ? 'Pinging…' : pinged?.error ?? (pinged?.result ? pingText(pinged.result) : null)}
+                      </span>
+                      {peer.tunnelIp ? (
+                        <Button
+                          size="small"
+                          busy={pinged?.running}
+                          disabled={pings.running}
+                          onClick={() => void pings.run(peer.peerId, peer.tunnelIp!)}
+                          aria-label={`Ping ${shortHash(peer.peerId)}`}
+                        >
+                          Ping
+                        </Button>
+                      ) : null}
+                    </span>
+                  </td>
+                ) : null}
               </tr>
             );
           })}
@@ -123,6 +169,25 @@ export function VpnPeers({ peers }: { peers: VpnPeer[] }) {
     </div>
   );
 }
+
+const SETTINGS_TONE = { ok: styles.settingsOk, warn: styles.settingsWarn, danger: styles.pingBad, muted: styles.muted } as const;
+
+/** A node's network-settings generation, with a check mark when current. */
+function SettingsCell({ status }: { status: ReturnType<typeof settingsStatus> }) {
+  return (
+    <span className={SETTINGS_TONE[status.tone]}>
+      {status.text}
+      {status.upToDate ? (
+        <span role="img" aria-label="up to date" className={styles.check}>
+          {' ✓'}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** Each probe's round trip, for the tooltip. */
+const pingDetail = (rtts: Array<number | null>) => rtts.map((rtt) => (rtt === null ? 'lost' : formatMs(rtt))).join(', ');
 
 /** The latest packets through the tunnel, headers only. */
 function VpnPackets() {

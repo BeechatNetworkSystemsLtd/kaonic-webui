@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { VpnRemoteRoute, VpnState } from '@/api';
-import { useAuthState, usePeers, useVpn } from '@/data/queries';
+import { Link } from 'react-router';
+import { useAuthState, useNetwork, useNetworkSharing, usePeers, useVpn } from '@/data/queries';
 import { formatAgo, formatBytes, formatRate } from '@/lib/format';
 import { Page } from '@/shell/Page';
 import { Badge, EmptyState, KeyValues, LoadError, Notice, Panel, Segmented, Skeleton, Status, type Tone } from '@/ui';
@@ -8,7 +9,7 @@ import { InOut } from '@/features/traffic/RadioStats';
 import { DEFAULT_TRAFFIC_RANGE, TRAFFIC_RANGES, TrafficChart } from '@/features/traffic/TrafficChart';
 import { VpnPeers } from '@/features/traffic/VpnStats';
 import { CapturePanel } from './CapturePanel';
-import { SharingPanel } from './SharingPanel';
+import { settingsStatus } from './settingsStatus';
 import styles from './VpnPage.module.css';
 
 const STATUS: Record<VpnState['status'], { tone: Tone; label: string }> = {
@@ -50,7 +51,6 @@ export default function VpnPage() {
         <>
           <Overview state={vpn.data} windowMs={windowMs} />
           <Routes state={vpn.data} />
-          <SharingPanel state={vpn.data} admin={admin} />
           <CapturePanel admin={admin} />
         </>
       )}
@@ -60,6 +60,11 @@ export default function VpnPage() {
 
 function Overview({ state, windowMs }: { state: VpnState; windowMs: number }) {
   const status = STATUS[state.status];
+  // An older hub has no network settings: it is not asked, and the column shows dashes.
+  const supported = useNetwork().data?.sharing != null;
+  const sharing = useNetworkSharing(supported).data ?? null;
+  // The hub lists this device first.
+  const here = sharing?.nodes[0] ? settingsStatus(sharing.nodes[0], sharing) : null;
   return (
     <Panel title="Tunnel" actions={<Status tone={status.tone}>{status.label}</Status>}>
       <div className={styles.overview}>
@@ -79,8 +84,23 @@ function Overview({ state, windowMs }: { state: VpnState; windowMs: number }) {
           />
           <TrafficChart channel="vpn" name="Throughput" windowMs={windowMs} height={140} />
         </div>
-        <h3 className={styles.subtitle}>Nodes on the tunnel</h3>
-        <VpnPeers peers={state.peers} />
+        <div className={styles.peersHead}>
+          <h3 className={styles.subtitle}>Nodes on the tunnel</h3>
+          {sharing ? (
+            <span className={styles.muted}>
+              Network settings: Gen {sharing.generation}
+              {here ? (here.upToDate ? ', applied here' : `, here: ${here.text}`) : null}
+            </span>
+          ) : null}
+        </div>
+        <VpnPeers peers={state.peers} ping sharing={sharing} />
+        <p className={styles.muted}>
+          Internet sharing and local networks are set on the{' '}
+          <Link to="/network" className={styles.link}>
+            Network page
+          </Link>
+          .
+        </p>
       </div>
     </Panel>
   );
@@ -93,18 +113,6 @@ function Routes({ state }: { state: VpnState }) {
   return (
     <Panel title="Routes" flush>
       <div className={styles.routes}>
-        <p className={styles.routesLine}>
-          <span className={styles.muted}>Offered by this device: </span>
-          {state.routes.advertised.length ? (
-            state.routes.advertised.map((prefix) => (
-              <Badge key={prefix} tone="accent">
-                {prefix}
-              </Badge>
-            ))
-          ) : (
-            <span className={styles.muted}>nothing beyond its tunnel address</span>
-          )}
-        </p>
         {remote.length === 0 ? (
           <p className={styles.muted}>No other node offers a network.</p>
         ) : (

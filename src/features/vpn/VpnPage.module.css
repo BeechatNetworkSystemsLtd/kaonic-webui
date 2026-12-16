@@ -3,6 +3,12 @@
   font-size: var(--text-sm);
   color: var(--text-muted);
 }
+.peersHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s3);
+}
 .subtitle {
   font-size: var(--text-sm);
   font-weight: 600;
@@ -33,6 +39,12 @@
 .table tbody tr + tr {
   border-top: 1px solid var(--line);
 }
+.link {
+  color: var(--accent);
+}
+.link:hover {
+  text-decoration: underline;
+}
 .reason {
   white-space: normal !important;
   min-width: 14rem;
@@ -59,13 +71,6 @@
   display: grid;
   gap: var(--s3);
   padding-bottom: var(--s2);
-}
-.routesLine {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s2);
-  padding: var(--s4) var(--s4) 0;
 }
 
 /* ── Capture ── */
@@ -354,72 +359,4 @@
   .row {
     transition: background-color 80ms linear;
   }
-}
-
-/* ── Sharing ── */
-.sharing {
-  display: grid;
-  gap: var(--s4);
-}
-.block {
-  display: grid;
-  gap: var(--s2);
-}
-.block + .block {
-  padding-top: var(--s3);
-  border-top: 1px solid var(--line);
-}
-.blockTitle {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-.shareForm {
-  display: grid;
-  gap: var(--s2);
-  max-width: 520px;
-}
-.shareForm > button {
-  justify-self: start;
-}
-.switchRow {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-}
-.checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s3);
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.checks legend {
-  float: left;
-  margin-right: var(--s2);
-}
-.checks label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.error {
-  color: var(--danger);
-  font-size: 13px;
-}
-.remove {
-  margin-left: 4px;
-  padding: 0 2px;
-  border: 0;
-  background: none;
-  color: inherit;
-  cursor: pointer;
-}
-.buttonRow {
-  display: flex;
-  gap: var(--s2);
 }
