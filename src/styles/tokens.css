@@ -75,9 +75,9 @@
   --s6: 32px;
   --s7: 48px;
 
-  --radius-sm: 6px;
-  --radius: 10px;
-  --radius-lg: 14px;
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-lg: 8px;
 
   /* Layout */
   --sidebar-w: 248px;
