@@ -96,7 +96,6 @@ export function draftProblems(config: RadioConfig, limits: FrequencyLimits): Rec
   if (adapt) {
     if (adapt.cca.offsetDb < 1 || adapt.cca.offsetDb > 30) problems['adaptation.cca.offset_db'] = 'Use 1 to 30 dB.';
     if (adapt.cca.maxDbm < -95 || adapt.cca.maxDbm > 4) problems['adaptation.cca.max_dbm'] = 'Use −95 to 4 dBm.';
-    if (adapt.power.min > config.txPower) problems['adaptation.power.min'] = `Use at most the TX power (${config.txPower}).`;
     if (adapt.power.upMarginDb >= adapt.power.downMarginDb) problems['adaptation.power.up_margin_db'] = 'Use less than the margin for stepping down.';
     if (adapt.maxChangesPerMin < 1 || adapt.maxChangesPerMin > 60) problems['adaptation.max_changes_per_min'] = 'Use 1 to 60.';
   }
