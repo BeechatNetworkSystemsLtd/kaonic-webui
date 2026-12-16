@@ -29,3 +29,9 @@
     display: none;
   }
 }
+/* A phone in portrait: the connection, internet and nodes in range are enough. */
+@media (max-width: 479px) {
+  .item[data-priority='wide'] {
+    display: none;
+  }
+}

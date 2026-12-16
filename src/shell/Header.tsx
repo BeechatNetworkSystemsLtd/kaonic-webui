@@ -15,9 +15,11 @@ import {
   WifiOff,
   type LucideIcon,
 } from 'lucide-react';
-import type { Battery, NetworkState, PortStatus } from '@/api';
+import type { Battery, NetworkState } from '@/api';
 import logoUrl from '@/assets/kaonic-logo.svg';
 import { useBattery, useDevice, useLogout, useNetwork } from '@/data/queries';
+import { USB_UPSTREAM, type PortId } from '@/features/network/labels';
+import { portViews, type TileState } from '@/features/network/tiles';
 import { useNotifications } from '@/features/notifications/useNotifications';
 import { Button, StatusDot } from '@/ui';
 import styles from './Header.module.css';
@@ -47,7 +49,7 @@ export function Header({ onOpenNav, onOpenRail }: HeaderProps) {
         <img src={logoUrl} alt="Kaonic" />
         {isAdmin ? (
           <span className={styles.admin} title="This device is the Kaonic Admin of its network">
-            ADMIN
+            Admin
           </span>
         ) : null}
       </Link>
@@ -94,31 +96,25 @@ function StatusIcon({ icon: Icon, label, level, text, to }: StatusIconProps) {
   );
 }
 
-/** The worst-to-best order in which several port states collapse into one icon. */
-function combine(statuses: PortStatus[]): Level {
-  if (statuses.includes('waiting')) return 'problem';
-  if (statuses.includes('active')) return 'on';
-  if (statuses.includes('standby')) return 'idle';
-  return 'off';
+const LEVELS: Record<TileState, Level> = { warn: 'problem', active: 'on', on: 'idle', off: 'off' };
+/** Worst first: several ports collapse into the first of these any of them is in. */
+const ORDER: Level[] = ['problem', 'on', 'idle', 'off'];
+
+/** One icon for a group of ports, in the states their tiles on the Network page show. */
+function portsStatus(network: NetworkState, ids: readonly PortId[], name: string): Pick<StatusIconProps, 'level' | 'label'> {
+  const ports = portViews(network).filter(({ card }) => ids.includes(card.id));
+  const levels = ports.map(({ view }) => LEVELS[view.state]);
+  const on = ports.filter(({ card }) => card.enabled).map(({ view }) => `${view.title}: ${view.bottom}`);
+  return { level: ORDER.find((level) => levels.includes(level)) ?? 'off', label: on.length > 0 ? on.join('; ') : `${name}: off` };
 }
 
 function wifiStatus(network: NetworkState): Omit<StatusIconProps, 'to'> {
-  const client = network.sources.find((source) => source.id === 'wifi_client');
-  const hotspot = network.consumers.find((consumer) => consumer.id === 'hotspot');
-  const level = combine([client?.status ?? 'off', hotspot?.status ?? 'off']);
-  const parts = [
-    client?.enabled ? `network ${client.detail}` : null,
-    hotspot?.enabled ? `hotspot on, ${hotspot.clients} connected` : null,
-  ].filter(Boolean);
-  return { icon: level === 'off' ? WifiOff : Wifi, level, label: `Wi-Fi: ${parts.length ? parts.join('; ') : 'off'}` };
+  const status = portsStatus(network, ['wifi_client', 'hotspot'], 'Wi-Fi');
+  return { icon: status.level === 'off' ? WifiOff : Wifi, ...status };
 }
 
 function usbStatus(network: NetworkState): Omit<StatusIconProps, 'to'> {
-  const phone = network.sources.find((source) => source.id === 'usb_phone');
-  const computer = network.consumers.find((consumer) => consumer.id === 'usb_computer');
-  const inUse = phone?.enabled ? phone : computer?.enabled ? computer : null;
-  const role = phone?.enabled ? 'phone internet' : 'computer';
-  return { icon: Usb, level: combine([inUse?.status ?? 'off']), label: inUse ? `USB: ${role}. ${inUse.detail}` : 'USB: off' };
+  return { icon: Usb, ...portsStatus(network, ['usb_phone', USB_UPSTREAM, 'usb_computer'], 'USB') };
 }
 
 function batteryStatus(battery: Battery): Omit<StatusIconProps, 'to'> {

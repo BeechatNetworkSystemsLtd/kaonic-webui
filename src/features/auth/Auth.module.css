@@ -12,6 +12,7 @@
   display: grid;
   gap: var(--s5);
   width: 100%;
+  min-width: 0;
   max-width: 440px;
   /* Centred when there is room; when the card is taller than the screen it starts at the top and scrolls. */
   margin: auto;
@@ -40,6 +41,7 @@
 }
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--s3);
   justify-content: space-between;
 }
@@ -119,6 +121,7 @@
 }
 .buttons {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--s2);
 }

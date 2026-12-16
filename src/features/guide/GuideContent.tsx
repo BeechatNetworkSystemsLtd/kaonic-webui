@@ -203,7 +203,7 @@ const BODIES: Record<SectionId, ReactNode> = {
         <dt>Unprovisioned</dt>
         <dd>Set up as a member, waiting for an admin to take it.</dd>
         <dt>Ours</dt>
-        <dd>Paired by our admin. Whitelisted nodes are trusted; the purple node is the Kaonic Admin itself.</dd>
+        <dd>Paired by the Kaonic Admin. Whitelisted nodes are trusted; the purple node is the Kaonic Admin itself.</dd>
         <dt>Other</dt>
         <dd>Paired by a different admin. It is not trusted and cannot be whitelisted until it is factory reset.</dd>
       </dl>

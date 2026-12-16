@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Download } from 'lucide-react';
 import { errorMessage } from '@/api';
 import { useAuthState, useDevice, useDownloadLogs, useDownloadTelemetry, useEventLog, useFactoryReset, useMetrics, useRadioStats, useReboot, useSetTelemetry, useSystemReport, useTelemetry } from '@/data/queries';
+import { copyText } from '@/lib/clipboard';
 import { fileStamp, saveFile } from '@/lib/download';
 import { BAND_NAMES } from '@/features/radio/bands';
 import { formatBytes, formatCount, formatDuration, formatMegabytes } from '@/lib/format';
@@ -88,24 +89,6 @@ function HealthPanel() {
       )}
     </Panel>
   );
-}
-
-/** Copies text, with a fallback for browsers that refuse the clipboard API (plain HTTP). */
-async function copyText(text: string): Promise<void> {
-  if (navigator.clipboard && window.isSecureContext) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-  const area = document.createElement('textarea');
-  area.value = text;
-  area.setAttribute('readonly', '');
-  area.style.position = 'fixed';
-  area.style.opacity = '0';
-  document.body.appendChild(area);
-  area.select();
-  const copied = document.execCommand('copy');
-  area.remove();
-  if (!copied) throw new Error('The browser did not allow copying.');
 }
 
 function SystemData() {

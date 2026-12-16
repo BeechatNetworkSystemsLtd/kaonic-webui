@@ -1,7 +1,7 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { api, type ConnectionState } from '@/api';
 import { useDevice, useMetrics, useNetwork, usePeers, useRadioBands, useRadioStats } from '@/data/queries';
-import { SOURCE_LABELS } from '@/features/network/labels';
+import { internetStatus } from '@/features/network/cards';
 import { formatCount, formatDuration, formatRate } from '@/lib/format';
 import { StatusDot, type Tone } from '@/ui';
 import styles from './StatusBar.module.css';
@@ -28,6 +28,7 @@ export function StatusBar() {
   );
 
   const online = peers?.filter((peer) => peer.online).length;
+  const internet = network ? internetStatus(network) : null;
   const { tone, text } = CONNECTION[connection];
 
   return (
@@ -36,20 +37,20 @@ export function StatusBar() {
         <StatusDot tone={tone} />
         {text}
       </Item>
-      {network ? (
+      {internet ? (
         <Item priority>
-          <StatusDot tone={network.activeSource ? 'ok' : 'neutral'} />
-          {network.activeSource ? `Internet: ${SOURCE_LABELS[network.activeSource].short}` : 'No internet'}
+          <StatusDot tone={internet.tone} />
+          {internet.short}
         </Item>
       ) : null}
-      {online !== undefined ? <Item priority>{online === 1 ? '1 device in range' : `${online} devices in range`}</Item> : null}
+      {online !== undefined ? <Item priority>{online === 1 ? '1 node in range' : `${online} nodes in range`}</Item> : null}
       {radio ? (
         <Item>
           Radio: {radio.filter((band) => band.config.modulation.kind !== 'off').length} of {radio.length} bands on
         </Item>
       ) : null}
       {total ? (
-        <Item priority>
+        <Item priority="wide">
           <span title="Radio receive and send rate">
             ↓ {formatRate(total.rxBps)} ↑ {formatRate(total.txBps)}
           </span>
@@ -70,7 +71,7 @@ export function StatusBar() {
   );
 }
 
-/** `priority` items stay visible on a phone; the rest are dropped. */
-function Item({ children, priority }: { children: ReactNode; priority?: boolean }) {
-  return <span className={`${styles.item} num`} data-priority={priority || undefined}>{children}</span>;
+/** `priority` items stay visible on a phone, the `wide` ones only on its side; the rest are dropped. */
+function Item({ children, priority }: { children: ReactNode; priority?: boolean | 'wide' }) {
+  return <span className={`${styles.item} num`} data-priority={priority === 'wide' ? 'wide' : priority || undefined}>{children}</span>;
 }

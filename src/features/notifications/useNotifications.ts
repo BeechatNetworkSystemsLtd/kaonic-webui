@@ -1,6 +1,6 @@
 import { nodePagePath } from '@/app/pages';
 import { useNetwork, usePeers, useServices } from '@/data/queries';
-import { CONSUMER_LABELS, SOURCE_LABELS } from '@/features/network/labels';
+import { portViews } from '@/features/network/tiles';
 
 export interface Notification {
   id: string;
@@ -29,12 +29,10 @@ export function useNotifications(): Notification[] {
     .filter((peer) => peer.online && peer.list === 'none' && peer.trust.network === 'unprovisioned' && peer.trust.provisioning === null)
     .map((peer) => ({ id: `join:${peer.id}`, title: `${peer.codename} waits to join`, detail: 'Whitelist it to set it up.', to: nodePagePath(peer.id), tone: 'accent' }));
 
-  const ports: Notification[] = [
-    ...(network?.sources ?? []).map((source) => ({ port: source, title: SOURCE_LABELS[source.id].title })),
-    ...(network?.consumers ?? []).map((consumer) => ({ port: consumer, title: CONSUMER_LABELS[consumer.id].title })),
-  ]
-    .filter(({ port }) => port.status === 'waiting')
-    .map(({ port, title }) => ({ id: `port:${port.id}`, title: `${title} is not working`, detail: port.detail, to: '/network', tone: 'warn' }));
+  // The ports the Network page draws as needing attention, in its words.
+  const ports: Notification[] = (network ? portViews(network) : [])
+    .filter(({ view }) => view.state === 'warn')
+    .map(({ card, view }) => ({ id: `port:${card.id}`, title: `${view.title}: ${view.word.toLowerCase()}`, detail: view.reason, to: '/network', tone: 'warn' }));
 
   const failed: Notification[] = services
     .filter((service) => service.state === 'failed')

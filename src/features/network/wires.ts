@@ -26,6 +26,11 @@ export interface Wire {
 /** `wide`: sources left, device in the middle, consumers right. `tall`: everything stacked, wired along the left edge. */
 export type Layout = 'wide' | 'tall';
 
+/** The layout the tiles are in: wide once any of them sits beside the device instead of above or below it. */
+export function layoutOf(hub: Box, tiles: readonly Box[]): Layout {
+  return tiles.some((tile) => tile.left + tile.width <= hub.left || tile.left >= hub.left + hub.width) ? 'wide' : 'tall';
+}
+
 /** Distance between neighbouring wires where several meet the device. */
 const PORT_SPACING = 16;
 /** In the tall layout, wires run down lanes left of the cards. */

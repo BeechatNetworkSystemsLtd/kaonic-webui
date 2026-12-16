@@ -27,6 +27,7 @@
 }
 .row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--s2) var(--s3);
   min-height: 48px;
@@ -38,7 +39,8 @@
   gap: var(--s2);
   /* The name gives way first: it shrinks and wraps, the facts and buttons beside it keep their width. */
   flex: 0 1 auto;
-  min-width: 0;
+  /* Never so narrow that a name breaks letter by letter: the buttons wrap below instead. */
+  min-width: min(12ch, 100%);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -64,6 +66,38 @@
   gap: var(--s1);
   flex: none;
   margin-left: auto;
+}
+/* Saved rows share one set of columns, so names, states and each button line up across rows. */
+.savedList {
+  display: grid;
+  grid-template-columns: minmax(12ch, 1fr) auto repeat(6, auto);
+}
+.savedRow {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+.savedRow .actions {
+  display: contents;
+}
+.savedRow .status {
+  justify-self: start;
+}
+.iconSlot {
+  display: inline-flex;
+  width: 18px;
+  flex: none;
+}
+@media (max-width: 640px) {
+  .savedList {
+    display: block;
+  }
+  .savedRow {
+    display: flex;
+  }
+  .savedRow .actions {
+    display: inline-flex;
+  }
 }
 .form {
   display: grid;

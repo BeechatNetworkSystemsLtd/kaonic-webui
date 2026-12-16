@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { layoutWires, type Box } from './wires';
+import { layoutOf, layoutWires, type Box } from './wires';
 
 const box = (left: number, top: number): Box => ({ left, top, width: 200, height: 80 });
 
@@ -28,5 +28,11 @@ describe('network wires', () => {
     expect(consumers[0]!.from.x).toBe(60);
     expect(sources[0]!.to.y).toBeLessThan(240);
     expect(consumers[0]!.from.y).toBeGreaterThan(240);
+  });
+
+  it('reads the layout from where the tiles ended up', () => {
+    expect(layoutOf(box(300, 50), [box(0, 0), box(600, 50)])).toBe('wide');
+    expect(layoutOf(box(60, 200), [box(60, 0), box(60, 300)])).toBe('tall');
+    expect(layoutOf(box(60, 200), [])).toBe('tall');
   });
 });

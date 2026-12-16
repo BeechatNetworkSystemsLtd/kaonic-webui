@@ -4,6 +4,7 @@ import { errorMessage, validationFields, type SavedWifiNetwork, type WifiClient,
 import {
   useConnectWifi,
   useForgetWifi,
+  useNetworkToggle,
   useJoinWifi,
   useReorderWifi,
   useUnpinWifi,
@@ -14,7 +15,11 @@ import {
 } from '@/data/queries';
 import { formatAgo } from '@/lib/format';
 import { Badge, Button, Dialog, EmptyState, Field, FormError, Input, LoadError, Notice, Skeleton, Switch } from '@/ui';
-import styles from './Wifi.module.css';
+import { SOURCE_LABELS } from './labels';
+import { signalBars } from './tiles';
+import styles from './dialogs.module.css';
+
+const STA = SOURCE_LABELS.wifi_client.title;
 
 const SECURITY_TEXT: Record<WifiSecurity, string> = { open: 'Open', wpa2: 'WPA2', wpa3: 'WPA3' };
 
@@ -35,13 +40,11 @@ const PROBLEM_BADGE: Record<WifiProblem, string> = {
   no_address: 'No address',
 };
 
-/** Four steps of signal strength, the way a phone shows it. */
+const SIGNAL_ICONS = [WifiZero, WifiZero, WifiLow, WifiHigh, Wifi];
+
 function SignalIcon({ dbm }: { dbm: number }) {
-  const props = { className: styles.signal, 'aria-hidden': true } as const;
-  if (dbm >= -60) return <Wifi {...props} />;
-  if (dbm >= -70) return <WifiHigh {...props} />;
-  if (dbm >= -80) return <WifiLow {...props} />;
-  return <WifiZero {...props} />;
+  const Icon = SIGNAL_ICONS[signalBars(dbm) ?? 0]!;
+  return <Icon className={styles.signal} aria-hidden />;
 }
 
 const band = (frequencyMhz: number) => (frequencyMhz >= 5000 ? '5 GHz' : '2.4 GHz');
@@ -52,9 +55,9 @@ type Form = { kind: 'join'; ssid: string; security: WifiSecurity | 'unknown' } |
 /**
  * The editor for client (STA) mode. The hub keeps the client on the best saved
  * network: the first one in this list that is in range and may join on its own.
- * A network joined by hand is kept until it fails.
+ * A network joined by hand is kept until it fails. Read-only unless `canChange`.
  */
-export function WifiNetworksDialog({ onClose }: { onClose: () => void }) {
+export function WifiNetworksDialog({ canChange, onClose }: { canChange: boolean; onClose: () => void }) {
   const wifi = useWifi();
   const lastScan = useWifiLastScan();
   const scan = useWifiScan();
@@ -63,22 +66,32 @@ export function WifiNetworksDialog({ onClose }: { onClose: () => void }) {
   const update = useUpdateWifi();
   const reorder = useReorderWifi();
   const unpin = useUnpinWifi();
+  const toggle = useNetworkToggle();
   const [form, setForm] = useState<Form | null>(null);
 
-  const failed = connect.error ?? forget.error ?? update.error ?? reorder.error ?? unpin.error;
+  const failed = connect.error ?? forget.error ?? update.error ?? reorder.error ?? unpin.error ?? toggle.error;
   const networks = scan.data ?? lastScan.data?.networks ?? null;
   const scannedTs = lastScan.data?.scannedTs ?? null;
   const busy = connect.isPending || forget.isPending || update.isPending || reorder.isPending;
 
   return (
-    <Dialog title="Wi-Fi networks" onClose={onClose}>
+    <Dialog title="Wi-Fi networks" wide onClose={onClose}>
       {wifi.isPending ? (
         <Skeleton lines={4} />
       ) : wifi.isError ? (
         <LoadError error={wifi.error} onRetry={() => void wifi.refetch()} />
       ) : (
         <>
-          <ClientStatus client={wifi.data.client} unpinBusy={unpin.isPending} onUnpin={() => unpin.mutate()} onFixPassword={(ssid) => setForm({ kind: 'password', ssid })} />
+          {canChange ? null : <Notice>Sign in as admin to change these settings.</Notice>}
+          <ClientStatus
+            client={wifi.data.client}
+            canChange={canChange}
+            unpinBusy={unpin.isPending}
+            onUnpin={() => unpin.mutate()}
+            onFixPassword={(ssid) => setForm({ kind: 'password', ssid })}
+            turnOnBusy={toggle.isPending}
+            onTurnOn={() => toggle.mutate({ kind: 'source', id: 'wifi_client', enabled: true })}
+          />
           {failed ? <Notice tone="danger">{errorMessage(failed)}</Notice> : null}
 
           <section className={styles.section}>
@@ -87,8 +100,8 @@ export function WifiNetworksDialog({ onClose }: { onClose: () => void }) {
               <EmptyState title="No saved networks">Scan for networks in range, or add one by name.</EmptyState>
             ) : (
               <>
-                <p className="muted">Joined in this order of preference. The device moves up the list only when a preferred network is strong.</p>
-                <ul className={styles.list}>
+                <p className="muted">Joined in this order of preference. This device moves up the list only when a preferred network is strong.</p>
+                <ul className={`${styles.list} ${styles.savedList}`}>
                   {wifi.data.saved.map((network, index, saved) => (
                     <SavedRow
                       key={network.ssid}
@@ -96,7 +109,7 @@ export function WifiNetworksDialog({ onClose }: { onClose: () => void }) {
                       client={wifi.data.client}
                       first={index === 0}
                       last={index === saved.length - 1}
-                      busy={busy}
+                      busy={busy || !canChange}
                       onMove={(step) => {
                         const order = saved.map((entry) => entry.ssid);
                         [order[index], order[index + step]] = [order[index + step]!, order[index]!];
@@ -116,18 +129,18 @@ export function WifiNetworksDialog({ onClose }: { onClose: () => void }) {
           <section className={styles.section}>
             <div className={styles.sectionHead}>
               <h3 className={styles.heading}>Networks in range</h3>
-              <Button size="small" busy={scan.isPending} disabled={wifi.data.client.state === 'off'} onClick={() => scan.mutate()}>
+              <Button size="small" busy={scan.isPending} disabled={!canChange || wifi.data.client.state === 'off'} onClick={() => scan.mutate()}>
                 Scan now
               </Button>
             </div>
-            {wifi.data.client.state === 'off' ? <p className="muted">Switch on the Wi-Fi network to see what is in range.</p> : null}
+            {wifi.data.client.state === 'off' ? <p className="muted">Turn on {STA} to see what is in range.</p> : null}
             {scan.isError ? <Notice tone="danger">{errorMessage(scan.error)}</Notice> : null}
             {networks && networks.length > 0 ? (
               <>
                 {scannedTs !== null && !scan.data ? <p className="muted">Found {formatAgo(scannedTs)}.</p> : null}
                 <ul className={styles.list}>
                   {networks.map((entry) => (
-                    <ScanRow key={entry.ssid} entry={entry} onJoin={() => setForm({ kind: 'join', ssid: entry.ssid, security: entry.security })} />
+                    <ScanRow key={entry.ssid} entry={entry} onJoin={canChange ? () => setForm({ kind: 'join', ssid: entry.ssid, security: entry.security }) : null} />
                   ))}
                 </ul>
               </>
@@ -136,7 +149,7 @@ export function WifiNetworksDialog({ onClose }: { onClose: () => void }) {
             ) : null}
           </section>
 
-          {form ? (
+          {!canChange ? null : form ? (
             // The key starts a fresh form for each network picked.
             <NetworkForm key={`${form.kind}:${form.ssid}`} form={form} onDone={() => setForm(null)} />
           ) : (
@@ -148,10 +161,20 @@ export function WifiNetworksDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function ClientStatus({ client, unpinBusy, onUnpin, onFixPassword }: { client: WifiClient; unpinBusy: boolean; onUnpin: () => void; onFixPassword: (ssid: string) => void }) {
+interface ClientStatusProps {
+  client: WifiClient;
+  canChange: boolean;
+  unpinBusy: boolean;
+  onUnpin: () => void;
+  onFixPassword: (ssid: string) => void;
+  turnOnBusy: boolean;
+  onTurnOn: () => void;
+}
+
+function ClientStatus({ client, canChange, unpinBusy, onUnpin, onFixPassword, turnOnBusy, onTurnOn }: ClientStatusProps) {
   let line: ReactNode;
-  if (client.fault) line = 'The Wi-Fi network is switched on, but not working.';
-  else if (client.state === 'off') line = 'The Wi-Fi network is off. Switch it on to join a network.';
+  if (client.fault) line = `${STA} is on, but not working.`;
+  else if (client.state === 'off') line = `${STA} is off. Turn it on to join a network.`;
   else if (client.state === 'connected')
     line = (
       <>
@@ -181,13 +204,22 @@ function ClientStatus({ client, unpinBusy, onUnpin, onFixPassword }: { client: W
   return (
     <>
       <p className={styles.lead}>{line}</p>
+      {canChange && client.state === 'off' && !client.fault ? (
+        <div>
+          <Button variant="primary" size="small" busy={turnOnBusy} onClick={onTurnOn}>
+            Turn on {STA}
+          </Button>
+        </div>
+      ) : null}
       {client.fault ? <Notice tone="danger">{client.fault}</Notice> : null}
       {client.pinned && client.state !== 'off' ? (
         <p className="muted">
           Staying on <strong>{client.pinned}</strong> because it was chosen by hand.{' '}
-          <Button size="small" variant="ghost" busy={unpinBusy} onClick={onUnpin}>
-            Let the device choose
-          </Button>
+          {canChange ? (
+            <Button size="small" variant="ghost" busy={unpinBusy} onClick={onUnpin}>
+              Let the device choose
+            </Button>
+          ) : null}
         </p>
       ) : null}
       {attempt ? (
@@ -196,7 +228,7 @@ function ClientStatus({ client, unpinBusy, onUnpin, onFixPassword }: { client: W
             {PROBLEM_TEXT[attempt.reason](attempt.ssid)}
             {client.state === 'connected' && client.ssid ? ` The device stayed on "${client.ssid}".` : ''}
           </span>
-          {attempt.reason === 'wrong_password' ? (
+          {canChange && attempt.reason === 'wrong_password' ? (
             <Button size="small" onClick={() => onFixPassword(attempt.ssid)}>
               Change password
             </Button>
@@ -223,21 +255,23 @@ interface SavedRowProps {
 function SavedRow({ network, client, first, last, busy, onMove, onConnect, onForget, onAutoConnect, onPassword }: SavedRowProps) {
   const current = client.ssid === network.ssid && client.state !== 'off';
   return (
-    <li className={styles.row}>
+    <li className={`${styles.row} ${styles.savedRow}`}>
       <span className={styles.name}>
-        {network.signalDbm !== null ? <SignalIcon dbm={network.signalDbm} /> : null}
+        <span className={styles.iconSlot}>{network.signalDbm !== null ? <SignalIcon dbm={network.signalDbm} /> : null}</span>
         {network.ssid}
         {network.secured ? <Lock className={styles.lock} aria-label="Password protected" /> : null}
       </span>
-      {current && client.state === 'connected' ? (
-        <Badge tone="ok">Connected</Badge>
-      ) : current ? (
-        <Badge tone="accent">Joining</Badge>
-      ) : network.problem ? (
-        <Badge tone={network.problem === 'wrong_password' ? 'danger' : 'warn'}>{PROBLEM_BADGE[network.problem]}</Badge>
-      ) : !network.inRange ? (
-        <span className="muted">Not in range</span>
-      ) : null}
+      <span className={styles.status}>
+        {current && client.state === 'connected' ? (
+          <Badge tone="ok">Connected</Badge>
+        ) : current ? (
+          <Badge tone="accent">Joining</Badge>
+        ) : network.problem ? (
+          <Badge tone={network.problem === 'wrong_password' ? 'danger' : 'warn'}>{PROBLEM_BADGE[network.problem]}</Badge>
+        ) : !network.inRange ? (
+          <span className="muted">Not in range</span>
+        ) : null}
+      </span>
       <span className={styles.actions}>
         <Switch label={`Join ${network.ssid} automatically`} checked={network.autoConnect} disabled={busy} onChange={onAutoConnect} />
         <Button size="small" variant="ghost" iconOnly aria-label={`Prefer ${network.ssid}`} disabled={first || busy} onClick={() => onMove(-1)}>
@@ -250,12 +284,16 @@ function SavedRow({ network, client, first, last, busy, onMove, onConnect, onFor
           <Button size="small" disabled={busy} onClick={onConnect}>
             Connect
           </Button>
-        ) : null}
+        ) : (
+          <span />
+        )}
         {network.secured || network.problem === 'wrong_password' ? (
           <Button size="small" variant="ghost" disabled={busy} onClick={onPassword}>
             Password
           </Button>
-        ) : null}
+        ) : (
+          <span />
+        )}
         <Button size="small" variant="ghost" disabled={busy} onClick={onForget}>
           Forget
         </Button>
@@ -264,7 +302,8 @@ function SavedRow({ network, client, first, last, busy, onMove, onConnect, onFor
   );
 }
 
-function ScanRow({ entry, onJoin }: { entry: WifiScanEntry; onJoin: () => void }) {
+/** `onJoin` null: the session may not join networks. */
+function ScanRow({ entry, onJoin }: { entry: WifiScanEntry; onJoin: (() => void) | null }) {
   return (
     <li className={styles.row}>
       <span className={styles.name}>
@@ -274,7 +313,7 @@ function ScanRow({ entry, onJoin }: { entry: WifiScanEntry; onJoin: () => void }
       <span className="muted num">
         {SECURITY_TEXT[entry.security]}, {band(entry.frequencyMhz)}, {entry.signalDbm} dBm
       </span>
-      <span className={styles.actions}>{entry.saved ? <span className="muted">Saved</span> : <Button size="small" onClick={onJoin}>Join</Button>}</span>
+      <span className={styles.actions}>{entry.saved ? <span className="muted">Saved</span> : onJoin ? <Button size="small" onClick={onJoin}>Join</Button> : null}</span>
     </li>
   );
 }
