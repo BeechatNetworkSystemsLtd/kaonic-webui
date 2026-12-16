@@ -1,0 +1,276 @@
+.form {
+  display: grid;
+  gap: var(--s4);
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3) var(--s5);
+}
+.choice {
+  display: grid;
+  gap: var(--s1);
+}
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.label svg {
+  width: 16px;
+  height: 16px;
+}
+.note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.caption {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+/* ── the round start button ── */
+
+.go {
+  display: grid;
+  justify-items: center;
+  gap: var(--s2);
+  padding: var(--s2) 0;
+}
+.goButton {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(96px, 28vw, 132px);
+  aspect-ratio: 1;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--text);
+  font: inherit;
+  font-size: clamp(1.6rem, 6vw, 2.1rem);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    transform 0.15s;
+}
+.goButton:hover {
+  background: rgb(242 202 67 / 0.22);
+}
+.goButton:active {
+  transform: scale(0.97);
+}
+.goButton:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.goButton[aria-busy] {
+  cursor: progress;
+}
+.goRing {
+  position: absolute;
+  inset: -8px;
+  border: 1px solid var(--accent-line);
+  border-radius: 50%;
+  animation: pulse 2.4s ease-out infinite;
+}
+.goButton[aria-busy] .goRing {
+  border-top-color: var(--accent);
+  animation: spin 0.9s linear infinite;
+}
+@keyframes pulse {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* ── the speedometer ── */
+
+.gauge {
+  display: grid;
+  justify-items: center;
+  gap: var(--s1);
+}
+.dial {
+  display: block;
+  width: min(100%, 300px);
+  /* Room for the rest on a phone held sideways. */
+  max-height: 38dvh;
+}
+.dialTrack,
+.dialValue {
+  fill: none;
+  stroke-width: 12;
+  stroke-linecap: round;
+}
+.dialTrack {
+  stroke: var(--surface-raised);
+}
+.dialTick {
+  fill: var(--text-faint);
+  font-size: 11px;
+  font-family: var(--font-mono);
+}
+.needle {
+  stroke: var(--text);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.hub {
+  fill: var(--text);
+}
+.reading {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s1);
+}
+.huge {
+  font-size: clamp(2rem, 9vw, 2.75rem);
+  font-weight: 600;
+  line-height: 1.05;
+  color: var(--text);
+}
+.unit {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.chart {
+  display: block;
+  width: 100%;
+  height: 56px;
+}
+.chartLine {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.directions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.direction {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: var(--s1) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.direction[data-active] {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+.direction svg {
+  width: 15px;
+  height: 15px;
+}
+.track {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+.track span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+
+/* ── the result ── */
+
+.headlines {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--s3);
+}
+.headline {
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+.row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  gap: var(--s2);
+  margin: 0;
+  text-align: center;
+}
+.row dt {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.row dd {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.details summary {
+  cursor: pointer;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.details section {
+  margin-top: var(--s3);
+}
+.detailsTitle {
+  margin: 0 0 var(--s1);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--s2) var(--s4);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.figures dt {
+  color: var(--text-muted);
+}
+.figures dd {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .goRing {
+    animation: none;
+  }
+  .goButton,
+  .track span {
+    transition: none;
+  }
+}
