@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { Minus, Plus, RotateCcw, Volume2 } from 'lucide-react';
+import { Globe, Minus, Plus, RotateCcw, ShieldCheck, Volume2 } from 'lucide-react';
 import type { Peer } from '@/api';
 import { shortHash } from '@/lib/format';
 import { useElementSize } from '@/lib/useElementSize';
@@ -22,6 +22,8 @@ interface MeshGraphProps {
   selected: string | null;
   /** The node talking on push-to-talk now (a peer id, or SELF), or null. */
   speaking?: string | null;
+  /** The exit node internet goes through (a peer id, or SELF), or null. Always labelled. */
+  exit?: string | null;
   onSelect: (id: string | null) => void;
   /** Details of the selected node. Shown in a popup that stays next to it as the map turns. */
   popup?: ReactNode;
@@ -68,7 +70,7 @@ const NODE_SIZE = { perHop: 0.5, min: 12, max: 34 };
 /** However small the nodes get, traffic stays visible: balls shrink no further than this share of full size. */
 const BALL_MIN_SCALE = 0.45;
 /** Which labels survive in a crowd: the selected device first, then this device, then trusted ones. */
-const LABEL_PRIORITY = { selected: 5, self: 4, known: 2, other: 1 };
+const LABEL_PRIORITY = { selected: 5, self: 4, exit: 3, known: 2, other: 1 };
 
 /** How a device is drawn: this device, whitelisted, waiting to join (or being set up), or anything else. */
 type NodeState = 'self' | 'trusted' | 'joining' | 'none';
@@ -107,7 +109,7 @@ const zoomedView = (base: View, zoom: number, from: Anchor, to: Anchor, size: Vi
  * Two fingers, or a drag with the right mouse button, move the map.
  * The map fills whatever box it is given.
  */
-export function MeshGraph({ peers, selfIdentity, selfIsAdmin = false, selected, speaking = null, onSelect, popup }: MeshGraphProps) {
+export function MeshGraph({ peers, selfIdentity, selfIsAdmin = false, selected, speaking = null, exit = null, onSelect, popup }: MeshGraphProps) {
   const [ref, { width, height }] = useElementSize<HTMLDivElement>();
   const { view, steer, hold, target, shown } = useCamera(HOME);
   const [dragging, setDragging] = useState(false);
@@ -146,7 +148,7 @@ export function MeshGraph({ peers, selfIdentity, selfIsAdmin = false, selected, 
       x: screen.x,
       y: screen.y,
       priority:
-        (node.id === selected ? LABEL_PRIORITY.selected : node.id === SELF ? LABEL_PRIORITY.self : stateOf(node) === 'none' ? LABEL_PRIORITY.other : LABEL_PRIORITY.known) +
+        (node.id === selected ? LABEL_PRIORITY.selected : node.id === SELF ? LABEL_PRIORITY.self : node.id === exit ? LABEL_PRIORITY.exit : stateOf(node) === 'none' ? LABEL_PRIORITY.other : LABEL_PRIORITY.known) +
         // Among equals, the nearer device keeps its label.
         screen.scale / 10,
     })),
@@ -448,7 +450,7 @@ export function MeshGraph({ peers, selfIdentity, selfIsAdmin = false, selected, 
                   ['--depth-fade' as string]: clamp(0.3 + screen.scale * 0.7, 0.5, 1),
                 }}
                 aria-pressed={node.id === selected}
-                aria-label={node.peer ? describe(node.peer) : `${name}, this device`}
+                aria-label={`${node.peer ? describe(node.peer) : `${name}, this device`}${node.id === exit ? ', exit node' : ''}`}
                 onClick={(event) => {
                   event.stopPropagation();
                   select(node.id !== selected ? node.id : null);
@@ -466,6 +468,18 @@ export function MeshGraph({ peers, selfIdentity, selfIsAdmin = false, selected, 
                     <span className="mono">{name}</span>
                     <span className={styles.speaker} aria-hidden />
                   </span>
+                  {(node.peer ? node.peer.trust.isAdmin : selfIsAdmin) ? (
+                    <span className={`${styles.tagBox} ${styles.admin}`}>
+                      <ShieldCheck aria-hidden />
+                      Admin
+                    </span>
+                  ) : null}
+                  {node.id === exit ? (
+                    <span className={`${styles.tagBox} ${styles.exit}`}>
+                      <Globe aria-hidden />
+                      Exit node
+                    </span>
+                  ) : null}
                   {node.id === SELF && identity ? <span className={styles.sub}>this device</span> : null}
                   {node.peer?.tag ? <span className={styles.sub}>{node.peer.tag}</span> : null}
                 </span>
@@ -526,7 +540,7 @@ function Popup({ anchor, width, height, children }: { anchor: ScreenPoint; width
 
 function describe(peer: Peer): string {
   const where = peer.online && peer.hops !== null ? (peer.hops === 1 ? '1 hop away' : `${peer.hops} hops away`) : 'out of range';
-  const standing = peer.trust.isAdmin ? 'our admin' : peer.list === 'whitelist' ? 'whitelisted' : peer.list === 'blacklist' ? 'blacklisted' : peer.trust.network === 'unprovisioned' ? 'waits to join' : 'not whitelisted';
+  const standing = peer.trust.isAdmin ? 'Kaonic Admin' : peer.list === 'whitelist' ? 'whitelisted' : peer.list === 'blacklist' ? 'blacklisted' : peer.trust.network === 'unprovisioned' ? 'waits to join' : 'not whitelisted';
   return `${shortHash(peer.id)}, ${peer.codename}${peer.tag ? `, ${peer.tag}` : ''}, ${where}, ${standing}`;
 }
 

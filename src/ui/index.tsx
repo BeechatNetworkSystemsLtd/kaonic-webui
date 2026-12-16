@@ -194,6 +194,8 @@ interface DialogProps {
   onClose: () => void;
   /** Room for a long form (settings). */
   wide?: boolean;
+  /** Shown before the title. */
+  icon?: ReactNode;
   children: ReactNode;
 }
 
@@ -203,7 +205,7 @@ interface DialogProps {
  * It is the browser's own `<dialog>`: focus stays inside, Escape closes it,
  * and the rest of the page cannot be reached while it is open.
  */
-export function Dialog({ title, onClose, wide, children }: DialogProps) {
+export function Dialog({ title, onClose, wide, icon, children }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -229,7 +231,10 @@ export function Dialog({ title, onClose, wide, children }: DialogProps) {
       onClick={(event) => event.target === dialog.current && onClose()}
     >
       <header className={styles.dialogHead}>
-        <h2 id={titleId} className={styles.dialogTitle}>{title}</h2>
+        <h2 id={titleId} className={styles.dialogTitle}>
+          {icon ? <span className={styles.dialogIcon} aria-hidden>{icon}</span> : null}
+          {title}
+        </h2>
         <Button variant="ghost" iconOnly aria-label="Close" onClick={onClose}>
           <X />
         </Button>

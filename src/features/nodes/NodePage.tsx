@@ -5,7 +5,7 @@ import { maxTxPower } from '@/api/radioLimits';
 import type { BandId, LastRadio, NodeDetails, Peer } from '@/api';
 import { errorMessage, validationFields } from '@/api';
 import { nodePagePath } from '@/app/pages';
-import { useDevice, useNodeDetails, useNodeJobs, usePeers, useSetNodeCodename, useSetNodeList } from '@/data/queries';
+import { useAuthState, useDevice, useNodeDetails, useNodeJobs, usePeers, useSetNodeCodename, useSetNodeList } from '@/data/queries';
 import { BAND_NAMES } from '@/features/radio/bands';
 import { describeRadio } from '@/features/radio/RadioConfigFields';
 import { formatAgo, seenText, formatDuration, shortHash } from '@/lib/format';
@@ -13,9 +13,11 @@ import { Page, PanelGrid } from '@/shell/Page';
 import { Badge, Button, EmptyState, Field, FormError, Input, KeyValues, LoadError, Notice, Panel, Skeleton, Status } from '@/ui';
 import { JobStatus, JOB_NAMES } from './jobs';
 import { LINK_TEXT, LIST_TEXT } from './labels';
-import { NetworkTrust } from './NetworkTrust';
+import { NodeShield } from './NodeShield';
 import { BlockDialog, ChangeRadioDialog, RestartDialog, TalkSettingsDialog, UpdateSoftwareDialog } from './NodeActionDialogs';
 import { OpenShellDialog, ShellPanel } from './RemoteShell';
+import { SpeedTestDialog } from './SpeedTest';
+import { blockedReason } from './speedTestView';
 import styles from './NodePage.module.css';
 
 
@@ -37,10 +39,11 @@ export default function NodePage() {
   return <NodeView peer={peer} peers={peers.data} />;
 }
 
-function Frame({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+function Frame({ title, titleIcon, description, children }: { title: string; titleIcon?: React.ReactNode; description?: string; children: React.ReactNode }) {
   return (
     <Page
       title={title}
+      titleIcon={titleIcon}
       description={description}
       actions={
         <Link to="/nodes" className={styles.back}>
@@ -62,18 +65,20 @@ function NodeView({ peer, peers }: { peer: Peer; peers: readonly Peer[] }) {
   const details = useNodeDetails(peer.id, managed && peer.online);
   const jobs = (useNodeJobs().data ?? []).filter((job) => job.nodeId === peer.id).sort((a, b) => b.createdTs - a.createdTs);
   const move = useSetNodeList();
-  const [dialog, setDialog] = useState<{ kind: 'update' | 'restart' | 'talk' | 'shell' | 'block' } | { kind: 'radio'; band: BandId } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: 'update' | 'restart' | 'talk' | 'shell' | 'block' | 'speed' } | { kind: 'radio'; band: BandId } | null>(null);
   // The password the shell was opened with, while it is open (kept only in memory, for this panel).
   const [shell, setShell] = useState<{ password: string; key: number } | null>(null);
   const [shellError, setShellError] = useState<unknown>(null);
 
+  // A speed test uses airtime: admins only, on a node in range.
+  const speedBlocked = blockedReason(useAuthState().data?.role, peer.online);
   const via = peers.find((candidate) => candidate.id === peer.viaId);
   const dash = '–';
   const version = details.data?.version ?? peer.version;
   const close = () => setDialog(null);
 
   return (
-    <Frame title={shortHash(peer.id)} description={[peer.codename, peer.tag].filter(Boolean).join(', ')}>
+    <Frame title={shortHash(peer.id)} titleIcon={<NodeShield peer={peer} size={20} text />} description={[peer.codename, peer.tag].filter(Boolean).join(', ')}>
       {!isAdminDevice ? null : !managed && !peer.trust.isAdmin ? (
         <Notice>
           <span>Only whitelisted nodes can be managed. This one is {peer.list === 'blacklist' ? 'on the blacklist' : 'on neither list'}.</span>
@@ -86,14 +91,13 @@ function NodeView({ peer, peers }: { peer: Peer; peers: readonly Peer[] }) {
       ) : null}
       {move.isError ? <Notice tone="danger">{errorMessage(move.error)}</Notice> : null}
 
-      <PanelGrid min={320}>
-        <Panel title="Node" actions={<Status tone={peer.online ? 'ok' : 'neutral'}>{peer.online ? 'In range' : seenText(peer.lastSeenTs)}</Status>}>
+      <PanelGrid min={320} stretch>
+        <Panel className={styles.fill} title="Node" actions={<Status tone={peer.online ? 'ok' : 'neutral'}>{peer.online ? 'In range' : seenText(peer.lastSeenTs)}</Status>}>
           <KeyValues
             rows={[
               ['Identity', <span className={`${styles.hash} mono`}>{peer.id}</span>],
               ['Codename', <span className="mono">{peer.codename}</span>],
               ['List', LIST_TEXT[peer.list]],
-              ['Network', <NetworkTrust network={peer.trust.network} />],
               ['Serial', <span className="mono">{details.data?.serial || dash}</span>],
               ['Board', details.data?.model || dash],
               ['First seen', formatAgo(peer.firstSeenTs)],
@@ -108,7 +112,17 @@ function NodeView({ peer, peers }: { peer: Peer; peers: readonly Peer[] }) {
           </div>
         </Panel>
 
-        <Panel title="Link">
+        <Panel
+          className={styles.fill}
+          title="Link"
+          actions={
+            managed ? (
+              <Button size="small" disabled={speedBlocked !== null} title={speedBlocked ?? 'Measure how fast data moves between this device and the node'} onClick={() => setDialog({ kind: 'speed' })}>
+                Speed test
+              </Button>
+            ) : undefined
+          }
+        >
           <KeyValues
             rows={[
               ['Hops', <span className="num">{peer.hops ?? dash}</span>],
@@ -122,6 +136,7 @@ function NodeView({ peer, peers }: { peer: Peer; peers: readonly Peer[] }) {
         </Panel>
 
         <Panel
+          className={styles.fill}
           title="Software"
           actions={
             managed ? (
@@ -230,6 +245,7 @@ function NodeView({ peer, peers }: { peer: Peer; peers: readonly Peer[] }) {
           }}
         />
       ) : null}
+      {dialog?.kind === 'speed' ? <SpeedTestDialog peer={peer} onClose={close} /> : null}
       {dialog?.kind === 'radio' ? <ChangeRadioDialog nodes={[peer]} current={details.data?.bands} band={dialog.band} onClose={close} /> : null}
     </Frame>
   );

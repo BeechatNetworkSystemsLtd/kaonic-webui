@@ -3,6 +3,8 @@ import styles from './Page.module.css';
 
 interface PageProps {
   title: string;
+  /** Shown after the title, e.g. a status icon. */
+  titleIcon?: ReactNode;
   /** One sentence under the title saying what the page is for. */
   description?: string;
   actions?: ReactNode;
@@ -14,7 +16,7 @@ interface PageProps {
 }
 
 /** The frame every page in the middle column uses: heading, then content. */
-export function Page({ title, description, actions, fill, bare, children }: PageProps) {
+export function Page({ title, titleIcon, description, actions, fill, bare, children }: PageProps) {
   useEffect(() => {
     document.title = `${title} · Kaonic`;
   }, [title]);
@@ -26,7 +28,10 @@ export function Page({ title, description, actions, fill, bare, children }: Page
       ) : (
         <header className={styles.header}>
           <div>
-            <h1 className={styles.title}>{title}</h1>
+            <h1 className={styles.title}>
+              {title}
+              {titleIcon}
+            </h1>
             {description ? <p className={styles.description}>{description}</p> : null}
           </div>
           {actions}

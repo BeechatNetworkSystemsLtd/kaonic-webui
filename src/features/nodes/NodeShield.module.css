@@ -1,0 +1,14 @@
+.shield {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  vertical-align: middle;
+}
+.text {
+  font-family: var(--font);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1;
+  white-space: nowrap;
+}

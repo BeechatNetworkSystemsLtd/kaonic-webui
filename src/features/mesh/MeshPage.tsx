@@ -7,10 +7,9 @@ import { nodePagePath } from '@/app/pages';
 import { useAdaptation, useDevice, useNetwork, usePeers, usePtt, useRadioBands, useRadioStats, useSetNodeList } from '@/data/queries';
 import { LINK_TEXT, LIST_TEXT } from '@/features/nodes/labels';
 import { BAND_NAMES } from '@/features/radio/bands';
-import { NetworkTrust } from '@/features/nodes/NetworkTrust';
+import { NodeShield } from '@/features/nodes/NodeShield';
 import { seenText, shortHash } from '@/lib/format';
 import { Button, KeyValues, LoadError, Notice, Skeleton, Status } from '@/ui';
-import { InternetSharingDialog } from './InternetSharing';
 import { MeshGraph, MeshLegend } from './MeshGraph';
 import { SELF } from './meshLayout';
 import styles from './MeshPage.module.css';
@@ -61,9 +60,9 @@ export default function MeshPage() {
   const peers = usePeers();
   const ptt = usePtt();
   const device = useDevice();
+  const sharing = useNetwork().data?.sharing;
   const move = useSetNodeList();
   const [selected, setSelected] = useState<string | null>(null);
-  const [sharing, setSharing] = useState(false);
   const act: Act = (id, list) => move.mutate({ id, list });
 
   useEffect(() => {
@@ -79,6 +78,9 @@ export default function MeshPage() {
   const inRange = peers.data.filter((peer) => peer.online).length;
   const whitelisted = peers.data.filter((peer) => peer.list === 'whitelist').length;
   const waiting = peers.data.filter(waitsToJoin);
+  // Where internet goes: this node as the exit node, else the one it uses. A node with internet
+  // of its own uses none: it is shown the one the network lists first.
+  const exitNode = sharing?.role === 'exit' ? SELF : (sharing?.exitId ?? (sharing?.role === 'own' ? (sharing.exits[0] ?? null) : null));
   const close = () => setSelected(null);
   const talker = ptt.data?.floor.state !== 'idle' ? (ptt.data?.floor.talker ?? null) : null;
   const speaking = talker ? (talker.local ? SELF : talker.id) : null;
@@ -91,6 +93,7 @@ export default function MeshPage() {
         selfIsAdmin={device.data?.isAdmin ?? false}
         selected={selectedId}
         speaking={speaking}
+        exit={exitNode}
         onSelect={setSelected}
         popup={
           selectedId === SELF ? (
@@ -114,7 +117,7 @@ export default function MeshPage() {
       <header className={styles.heading}>
         <h1 className={styles.title}>Mesh</h1>
         <p className={`${styles.count} num`}>
-          {inRange === 1 ? '1 device in range' : `${inRange} devices in range`}, {whitelisted} whitelisted
+          {inRange === 1 ? '1 node in range' : `${inRange} nodes in range`}, {whitelisted} whitelisted
         </p>
         {talker ? (
           <p className={styles.speaking} aria-live="polite">
@@ -122,11 +125,6 @@ export default function MeshPage() {
             <span>{talker.local ? 'This device' : talker.codename || shortHash(talker.id)}</span>
             {talker.isAdmin ? <span className={styles.speakingAdmin}>admin</span> : null}
           </p>
-        ) : null}
-        {device.data?.isAdmin ? (
-          <Button size="small" className={styles.sharing} onClick={() => setSharing(true)}>
-            Internet sharing
-          </Button>
         ) : null}
         {waiting.map((peer) => (
           <button key={peer.id} type="button" className={styles.asking} onClick={() => setSelected(peer.id)}>
@@ -137,19 +135,21 @@ export default function MeshPage() {
       <div className={styles.legend}>
         <MeshLegend />
       </div>
-      {sharing ? <InternetSharingDialog onClose={() => setSharing(false)} /> : null}
     </div>
   );
 }
 
 /* ── popups ── */
 
-function PopupFrame({ title, subtitle, onClose, children }: { title: string; subtitle?: ReactNode; onClose: () => void; children: ReactNode }) {
+function PopupFrame({ title, icon, subtitle, onClose, children }: { title: string; icon?: ReactNode; subtitle?: ReactNode; onClose: () => void; children: ReactNode }) {
   return (
     <div className={styles.popup}>
       <div className={styles.popupHead}>
         <div>
-          <p className={`${styles.popupTitle} mono`}>{title}</p>
+          <p className={`${styles.popupTitle} mono`}>
+            {title}
+            {icon}
+          </p>
           {subtitle ? <p className={styles.popupSub}>{subtitle}</p> : null}
         </div>
         <Button variant="ghost" size="small" iconOnly aria-label="Close" onClick={onClose}>
@@ -174,12 +174,11 @@ function PeerDetails({ peer, peers, busy, error, act, onClose }: PeerDetailsProp
   const via = peers.find((candidate) => candidate.id === peer.viaId);
   const dash = '–';
   return (
-    <PopupFrame title={shortHash(peer.id)} subtitle={peer.tag || undefined} onClose={onClose}>
+    <PopupFrame title={shortHash(peer.id)} icon={<NodeShield peer={peer} text />} subtitle={peer.tag || undefined} onClose={onClose}>
       <Status tone={peer.online ? 'ok' : 'neutral'}>{peer.online ? 'In range' : seenText(peer.lastSeenTs, 'Out of range, last seen')}</Status>
       <KeyValues
         rows={[
           ['Codename', <span className="mono">{peer.codename}</span>],
-          ['Network', <NetworkTrust network={peer.trust.network} />],
           ['List', LIST_TEXT[peer.list]],
           ['Link', peer.link.detail && peer.link.state !== 'active' ? `${LINK_TEXT[peer.link.state]}: ${peer.link.detail}` : LINK_TEXT[peer.link.state]],
           ['Signal (RSSI)', <span className="num">{peer.rssi !== null ? `${peer.rssi} dBm` : dash}</span>],

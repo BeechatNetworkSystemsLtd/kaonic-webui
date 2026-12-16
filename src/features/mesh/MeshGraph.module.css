@@ -249,6 +249,30 @@
 .node[data-lost] .label {
   color: var(--text-muted);
 }
+/* Roles named under the icon, always shown: the admin, and the node internet goes through. */
+.tagBox {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 1px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.tagBox svg {
+  width: 10px;
+  height: 10px;
+}
+.exit {
+  color: var(--accent);
+}
+.admin {
+  color: var(--admin);
+}
 /* The second line (tag) appears for the device you point at or have selected; the map stays readable. */
 .sub {
   display: none;

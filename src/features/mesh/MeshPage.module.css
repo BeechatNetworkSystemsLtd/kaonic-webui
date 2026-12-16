@@ -87,6 +87,9 @@
   margin: calc(var(--s1) * -1) calc(var(--s2) * -1) 0 0;
 }
 .popupTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
   font-size: var(--text-lg);
   font-weight: 600;
   line-height: 1.2;
@@ -124,10 +127,6 @@
   .heading {
     top: var(--s4);
   }
-}
-.sharing {
-  margin-top: var(--s2);
-  pointer-events: auto;
 }
 
 /* Who is talking on push-to-talk, under the title. */

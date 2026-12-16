@@ -71,3 +71,18 @@
   font-size: 13px;
   font-weight: 600;
 }
+
+/* Cards in a row share one height, with their buttons at the bottom. */
+.fill {
+  display: flex;
+  flex-direction: column;
+}
+.fill > div:last-child {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.fill .buttons {
+  margin-top: auto;
+  padding-top: var(--s4);
+}
