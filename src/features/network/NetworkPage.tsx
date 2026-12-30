@@ -7,7 +7,7 @@ import { Page } from '@/shell/Page';
 import { Button, Dialog, KeyValues, LoadError, Notice, Skeleton, Status, Switch } from '@/ui';
 import { KaonicMark } from '@/ui/KaonicMark';
 import { copyText } from '@/lib/clipboard';
-import { shortHash } from '@/lib/format';
+import { useNodeName } from '@/data/nodeLabel';
 import { consumerCards, DIALOG_BUTTON, exitCodename, exitName, internetStatus, sourceCards, type Card, type CardDialog, type CardMesh, type InternetStatus } from './cards';
 import { isUsbUpstream, riskyChange, sharingLine, toggleError, USB_UNSAVED } from './changes';
 import { CONSUMER_LABELS, HUB_HELP, SOURCE_LABELS, USB_UPSTREAM } from './labels';
@@ -26,11 +26,12 @@ const SETTLE_MS = 30_000;
 const USB_SETTLE_MS = 90_000;
 
 export default function NetworkPage() {
+  const nodeName = useNodeName();
   const [poll, setPoll] = useState({ until: 0, always: false });
   const network = useNetwork(poll.until, poll.always);
   const toggle = useNetworkToggle();
   const device = useDevice().data;
-  const selfId = device ? shortHash(device.identityHash) : null;
+  const selfId = device ? nodeName(device.identityHash) : null;
   const sessionAdmin = useAuthState().data?.role === 'admin';
   const [pending, setPending] = useState<NetworkToggle | null>(null);
   const exits = network.data?.sharing?.exits ?? [];
@@ -126,6 +127,7 @@ interface FlowGraphProps {
  * The stylesheet picks the layout; the wires follow where the tiles ended up.
  */
 function FlowGraph({ network, identityHash, canChange, busy, notices, onPopup, onToggle }: FlowGraphProps) {
+  const nodeName = useNodeName();
   const root = useRef<HTMLDivElement>(null);
   const hub = useRef<HTMLButtonElement>(null);
   const sourceRefs = useRef(new Map<string, HTMLElement>());
@@ -133,14 +135,14 @@ function FlowGraph({ network, identityHash, canChange, busy, notices, onPopup, o
   const [measured, setMeasured] = useState<Measured | null>(null);
   const internet = internetStatus(network);
   const online = internet.health === 'working';
-  const exit = exitName(network.sharing);
+  const exit = exitName(network.sharing, nodeName);
   const sources = sourceCards(network, exit);
   const consumers = consumerCards(network);
   // The single Wi-Fi radio is a client (STA), an access point (AP), or both at once.
   const wifi = useWifi().data;
   const [open, setOpen] = useState<Open>(null);
   const context = { wifi, exit, online, unchecked: internet.health === 'unchecked' };
-  const centre = hubView(network, internet, identityHash, exit);
+  const centre = hubView(network, internet, identityHash, exit, nodeName);
 
   function toggle(card: Card, enabled: boolean) {
     const change = card.toggle(enabled);

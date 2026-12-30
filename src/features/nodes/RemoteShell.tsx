@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { api, errorMessage, validationFields, type Peer, type RemoteShell } from '@/api';
 import { useAuthState } from '@/data/queries';
-import { shortHash } from '@/lib/format';
+import { useNodeName } from '@/data/nodeLabel';
 import { Button, Dialog, Field, FormError, Input, Notice, Panel, Status, type Tone } from '@/ui';
 import { keySequence, lineText, Screen, type Cell, type Style } from './terminal';
 import styles from './RemoteShell.module.css';
@@ -21,6 +21,7 @@ const STATE_TEXT: Record<ShellState['kind'], [string, Tone]> = {
 
 /** Asks for the password if one is set, then opens the shell. */
 export function OpenShellDialog({ peer, error, onOpen, onClose }: { peer: Peer; error?: unknown; onOpen: (password: string) => void; onClose: () => void }) {
+  const nodeName = useNodeName();
   const needsPassword = useAuthState().data?.passwordSet ?? true;
   const [password, setPassword] = useState('');
   const submit = (event: FormEvent) => {
@@ -31,7 +32,7 @@ export function OpenShellDialog({ peer, error, onOpen, onClose }: { peer: Peer; 
     <Dialog title="Open a shell" onClose={onClose}>
       <form className={styles.form} onSubmit={submit}>
         <p>
-          A root shell on <span className="mono">{shortHash(peer.id)}</span> ({peer.codename}), over the mesh. Everything typed runs on that node as root. Opening it is recorded on
+          A root shell on <span className="mono">{nodeName(peer.id)}</span> ({peer.codename}), over the mesh. Everything typed runs on that node as root. Opening it is recorded on
           both devices.
         </p>
         {needsPassword ? (
@@ -52,6 +53,7 @@ export function OpenShellDialog({ peer, error, onOpen, onClose }: { peer: Peer; 
 
 /** The terminal, once the password is in. */
 export function ShellPanel({ peer, password, onClose }: { peer: Peer; password: string; onClose: (error?: unknown) => void }) {
+  const nodeName = useNodeName();
   // One screen for the panel's life, changed in place by the shell's output; `redraw` shows it.
   const [screen] = useState(() => new Screen(80, 24));
   const shell = useRef<RemoteShell | null>(null);
@@ -160,7 +162,7 @@ export function ShellPanel({ peer, password, onClose }: { peer: Peer; password: 
 
   return (
     <Panel
-      title={`Shell on ${peer.codename || shortHash(peer.id)}`}
+      title={`Shell on ${peer.codename || nodeName(peer.id)}`}
       actions={
         <span className={styles.actions}>
           <Status tone={tone}>{state.kind === 'closed' && state.reason !== 'Closed.' ? `${stateText}: ${state.reason}` : stateText}</Status>

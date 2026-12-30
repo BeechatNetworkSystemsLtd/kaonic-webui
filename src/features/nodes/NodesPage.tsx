@@ -5,7 +5,8 @@ import type { NodeJob, NodeList, Peer } from '@/api';
 import { errorMessage } from '@/api';
 import { nodePagePath } from '@/app/pages';
 import { useDevice, useNodeJobs, usePeers, useSetNodeList, useSyncTimeToNodes } from '@/data/queries';
-import { formatAgo, seenText, shortHash } from '@/lib/format';
+import { useNodeName } from '@/data/nodeLabel';
+import { formatAgo, seenText } from '@/lib/format';
 import { Page } from '@/shell/Page';
 import { Button, EmptyState, Input, LoadError, Notice, Skeleton, Status, StatusDot } from '@/ui';
 import { currentJobs, isActive, JobStatus } from './jobs';
@@ -58,7 +59,7 @@ function inOrder(peers: Peer[], list: NodeList): Peer[] {
   return list === 'none' ? [...peers].sort((a, b) => b.firstSeenTs - a.firstSeenTs) : [...peers].sort((a, b) => a.codename.localeCompare(b.codename));
 }
 
-const matches = (peer: Peer, query: string) => [peer.id, peer.codename, peer.tag].some((text) => text.toLowerCase().includes(query));
+const matches = (peer: Peer, query: string) => [peer.id, peer.codename, peer.tag, peer.serial ?? ''].some((text) => text.toLowerCase().includes(query));
 
 export default function NodesPage() {
   const peers = usePeers();
@@ -197,6 +198,7 @@ interface NodeTableProps {
 }
 
 function NodeTable({ rows, move, onBlock, jobs, selection }: NodeTableProps) {
+  const nodeName = useNodeName();
   const ids = rows.map((peer) => peer.id);
   const allTicked = selection !== undefined && ids.every((id) => selection.has(id));
   return (
@@ -233,7 +235,7 @@ function NodeTable({ rows, move, onBlock, jobs, selection }: NodeTableProps) {
                   <Link to={nodePagePath(peer.id)} className={styles.identity}>
                     {/* While something is being done to the node the dot says so, even where the Software column is hidden. */}
                     <StatusDot tone={job && isActive(job) ? 'accent' : peer.online ? 'ok' : 'neutral'} />
-                    <span className="mono">{shortHash(peer.id)}</span>
+                    <span className="mono">{nodeName(peer.id)}</span>
                   </Link>
                 </th>
                 <td>
@@ -275,6 +277,7 @@ function NodeTable({ rows, move, onBlock, jobs, selection }: NodeTableProps) {
 
 /** Our Kaonic Admin, on its own above the lists: it is trusted by definition, never new, never blocked. */
 function AdminSection({ admin, isAdminDevice }: { admin: Peer | undefined; isAdminDevice: boolean }) {
+  const nodeName = useNodeName();
   return (
     <section className={styles.group} aria-labelledby="nodes-admin">
       <h2 id="nodes-admin" className={styles.groupHead}>
@@ -288,7 +291,7 @@ function AdminSection({ admin, isAdminDevice }: { admin: Peer | undefined; isAdm
       ) : admin ? (
         <Link to={nodePagePath(admin.id)} className={styles.adminCard}>
           <StatusDot tone={admin.online ? 'ok' : 'neutral'} />
-          <span className="mono">{shortHash(admin.id)}</span>
+          <span className="mono">{nodeName(admin.id)}</span>
           <span className="mono">{admin.codename}</span>
           <Status tone={admin.online ? 'ok' : 'neutral'}>{admin.online ? 'In range' : seenText(admin.lastSeenTs)}</Status>
           <span className="muted">{LINK_TEXT[admin.link.state]}</span>

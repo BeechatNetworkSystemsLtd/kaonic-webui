@@ -34,6 +34,7 @@ import type {
   NetworkState,
   NodeDetails,
   NodeJob,
+  NodeLabel,
   NodeList,
   Peer,
   HubUpdate,
@@ -199,6 +200,10 @@ export interface HubApi {
     pages(): Promise<string[] | null>;
     /** Saves the menu for every browser; null goes back to the defaults. Admin only. */
     setPages(shown: string[] | null): Promise<string[] | null>;
+    /** What nodes are named by, as saved on the device. */
+    nodeLabel(): Promise<NodeLabel>;
+    /** Saves it for every browser. Admin only; no other node is told. */
+    setNodeLabel(label: NodeLabel): Promise<NodeLabel>;
   };
   network: {
     get(): Promise<NetworkState>;

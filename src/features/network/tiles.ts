@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import type { NetworkState, PortStatus, WifiConfig } from '@/api';
+import type { NameNode } from '@/data/nodeLabel';
 import { shortHash } from '@/lib/format';
 import type { Tone } from '@/ui';
 import { cardDialog, consumerCards, exitName, internetStatus, sourceCards, type Card, type CardDialog, type InternetStatus } from './cards';
@@ -164,7 +165,7 @@ export function portViews(network: NetworkState): Array<{ card: Card; view: Tile
 }
 
 export interface HubView {
-  /** This node's short Reticulum id. */
+  /** This node's name: its short Reticulum id unless another was chosen. */
   id: string | null;
   subnet: string;
   line: string;
@@ -172,11 +173,11 @@ export interface HubView {
 }
 
 /** The centre tile: this device, its network and one line on its internet. `exit` is the exit node's short id. */
-export function hubView(network: NetworkState, internet: InternetStatus, identityHash: string | null, exit: string | null): HubView {
+export function hubView(network: NetworkState, internet: InternetStatus, identityHash: string | null, exit: string | null, name: NameNode = shortHash): HubView {
   const working = internet.health === 'working';
   const line = working ? `Internet via ${network.activeSource === 'mesh_gateway' && exit ? exit : internet.from}` : internet.short;
   const warn = network.lan.conflict !== null || internet.tone === 'warn' || network.sharing?.role === 'standby' || (network.sharing?.role === 'user' && !exit);
-  return { id: identityHash ? shortHash(identityHash) : null, subnet: network.lan.subnet, line, state: warn ? 'warn' : working ? 'active' : 'on' };
+  return { id: identityHash ? name(identityHash) : null, subnet: network.lan.subnet, line, state: warn ? 'warn' : working ? 'active' : 'on' };
 }
 
 export const VIEWER_NOTE = 'Sign in as admin to change this.';

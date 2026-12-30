@@ -63,6 +63,12 @@ export function shortHash(hash: string): string {
   return hash.length > 10 ? `${hash.slice(0, 4)}..${hash.slice(-4)}` : hash;
 }
 
+/** "20263204-LE7I7STVTAOZUMOR" → "LE7I7S", as in the hotspot's name. Null when there is no serial number. */
+export function shortSerial(serial: string | null | undefined): string | null {
+  if (!serial || serial === 'unknown') return null;
+  return serial.slice(serial.lastIndexOf('-') + 1).slice(0, 6).toUpperCase() || null;
+}
+
 /** 812 → "812", 14_100 → "14.1k", 2_950_000 → "2.95M": a count that fits a narrow column. */
 export function formatCount(count: number): string {
   if (count < 10_000) return String(Math.round(count));

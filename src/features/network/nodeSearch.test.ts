@@ -4,6 +4,7 @@ import { addRecent, highlight, loadRecents, matchNode, moveActive, nodeStatus, p
 
 const node = (id: string, codename: string, extra: Partial<PickerNode> = {}): PickerNode => ({
   id,
+  serial: '',
   codename,
   tag: '',
   version: '0.4.1',
@@ -41,6 +42,7 @@ describe('exit chooser: filtering and order', () => {
     expect(names(pickerRows(NODES, '5f1c', []))).toEqual(['kaon6v72']);
     expect(names(pickerRows(NODES, '10.20.112', []))).toEqual(['kaon3mxa']);
     expect(names(pickerRows(NODES, '0.3.9', []))).toEqual(['kaon1pw9']);
+    expect(names(pickerRows([VEHICLE, { ...DEPOT, serial: '20263204-LE7I7STVTAOZUMOR' }], 'le7i7s', []))).toEqual(['kaondepo']);
     // An identity matches by its start only.
     expect(pickerRows(NODES, 'a172', [])).toEqual([]);
   });

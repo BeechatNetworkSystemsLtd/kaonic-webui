@@ -1,13 +1,15 @@
 import { ALWAYS_SHOWN, DEFAULT_SHOWN, PAGES, shownPages } from '@/app/pages';
-import { errorMessage } from '@/api';
-import { useSetUiPages, useUiPages } from '@/data/queries';
-import { Button, LoadError, Notice, Panel, Skeleton, Switch } from '@/ui';
+import { errorMessage, type NodeLabel } from '@/api';
+import { useSetUiNodeLabel, useSetUiPages, useUiNodeLabel, useUiPages } from '@/data/queries';
+import { Button, Field, LoadError, Notice, Panel, Select, Skeleton, Switch } from '@/ui';
 import styles from './SystemPage.module.css';
 
-/** Which pages the menu shows, for every browser of this device. A fresh device shows the everyday ones. */
+/** Which pages the menu shows and how nodes are named, for every browser of this device. A fresh device shows the everyday ones. */
 export function PagesPanel({ admin }: { admin: boolean }) {
   const saved = useUiPages();
   const save = useSetUiPages();
+  const nodeLabel = useUiNodeLabel();
+  const saveNodeLabel = useSetUiNodeLabel();
   const shown = new Set(shownPages(saved.data).map((page) => page.id));
 
   function toggle(id: string, on: boolean) {
@@ -51,6 +53,20 @@ export function PagesPanel({ admin }: { admin: boolean }) {
               </li>
             ))}
           </ul>
+          <Field label="Show nodes by" hint="Only changes how nodes are named on this device. Nodes with an unknown serial number show their ID.">
+            {(control) => (
+              <Select
+                {...control}
+                value={nodeLabel.data ?? 'id'}
+                disabled={!admin || !nodeLabel.data || saveNodeLabel.isPending}
+                onChange={(event) => saveNodeLabel.mutate(event.target.value as NodeLabel)}
+              >
+                <option value="id">Reticulum ID (a41f..6e30)</option>
+                <option value="serial">Serial number (LE7I7S)</option>
+              </Select>
+            )}
+          </Field>
+          {saveNodeLabel.isError ? <Notice tone="danger">{errorMessage(saveNodeLabel.error)}</Notice> : null}
           {save.isError ? <Notice tone="danger">{errorMessage(save.error)}</Notice> : null}
         </div>
       )}

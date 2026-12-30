@@ -29,6 +29,7 @@ import type {
   NetworkState,
   NodeDetails,
   NodeJob,
+  NodeLabel,
   NodeList,
   Peer,
   InternetProbe,
@@ -115,6 +116,7 @@ const MOCK_SERIAL = 'K1S-30-004217';
 interface Persisted {
   /** The menu's pages, as the admin saved them. */
   pages?: string[] | null;
+  nodeLabel?: NodeLabel;
   /** Null: the UI opens without a password. */
   password: string | null;
   codename: string;
@@ -1581,6 +1583,11 @@ export function createMockApi(options: MockOptions = {}): HubApi {
       setPages: authed((shown: string[] | null) => {
         save({ ...persisted!, pages: shown });
         return shown;
+      }),
+      nodeLabel: authed(() => persisted?.nodeLabel ?? 'id'),
+      setNodeLabel: authed((label: NodeLabel) => {
+        save({ ...persisted!, nodeLabel: label });
+        return label;
       }),
     },
     network: {

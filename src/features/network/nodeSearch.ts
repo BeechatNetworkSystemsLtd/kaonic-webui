@@ -14,6 +14,8 @@ export interface NodeStatus {
 
 export interface PickerNode {
   id: string;
+  /** Empty while not known. */
+  serial: string;
   codename: string;
   tag: string;
   version: string;
@@ -83,6 +85,7 @@ export function nodeStatus({ online, exitRank, heard, internetFrom, generation }
 
 interface SelfInfo {
   id: string;
+  serial?: string;
   codename: string;
   version: string;
   /** Where this device's own internet comes from, or null. */
@@ -107,24 +110,24 @@ export function pickerNodes(self: SelfInfo, peers: readonly Peer[], sharing: Net
       status: nodeStatus({ online: base.online, exitRank: exits.indexOf(id), heard: known, internetFrom, generation: sharing?.generation }),
     };
   };
-  const nodes: PickerNode[] = [make(self.id, { codename: self.codename, tag: '', version: self.version, tunnelIp: null, self: true, online: true }, self.internetFrom)];
+  const nodes: PickerNode[] = [make(self.id, { serial: self.serial ?? '', codename: self.codename, tag: '', version: self.version, tunnelIp: null, self: true, online: true }, self.internetFrom)];
   const listed = new Set([self.id]);
   for (const peer of peers) {
     if (listed.has(peer.id) || (peer.list !== 'whitelist' && !heard.has(peer.id))) continue;
     listed.add(peer.id);
-    nodes.push(make(peer.id, { codename: peer.codename, tag: peer.tag, version: peer.version, tunnelIp: peer.tunnelIp, self: false, online: peer.online }));
+    nodes.push(make(peer.id, { serial: peer.serial ?? '', codename: peer.codename, tag: peer.tag, version: peer.version, tunnelIp: peer.tunnelIp, self: false, online: peer.online }));
   }
   for (const node of sharing?.nodes ?? []) {
     if (listed.has(node.id)) continue;
     listed.add(node.id);
-    nodes.push(make(node.id, { codename: node.codename, tag: '', version: '', tunnelIp: null, self: false, online: false }));
+    nodes.push(make(node.id, { serial: '', codename: node.codename, tag: '', version: '', tunnelIp: null, self: false, online: false }));
   }
   return nodes;
 }
 
 /* ── matching ── */
 
-export type MatchField = 'codename' | 'tag' | 'id' | 'tunnelIp' | 'version';
+export type MatchField = 'codename' | 'tag' | 'id' | 'serial' | 'tunnelIp' | 'version';
 
 /** Matched character positions per field, for highlighting. */
 export type Hits = Partial<Record<MatchField, number[]>>;
@@ -164,7 +167,7 @@ function matchField(field: MatchField, value: string, token: string): { score: n
 
 /**
  * Matches a node against a query: every word of the query must match some field
- * (codename, tag, identity prefix, tunnel IP or version). Null when it does not match.
+ * (codename, tag, identity prefix, serial number, tunnel IP or version). Null when it does not match.
  */
 export function matchNode(node: PickerNode, query: string): { score: number; hits: Hits } | null {
   const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -174,6 +177,7 @@ export function matchNode(node: PickerNode, query: string): { score: number; hit
     ['codename', node.codename],
     ['tag', node.tag],
     ['id', node.id],
+    ['serial', node.serial],
     ['tunnelIp', node.tunnelIp ?? ''],
     ['version', node.version],
   ];

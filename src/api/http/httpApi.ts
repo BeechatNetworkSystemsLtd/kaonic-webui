@@ -1,6 +1,6 @@
 import type { HubApi } from '../client';
 import { ApiError } from '../errors';
-import type { DeviceTime, HubEvents, HubTopic, MediaCapabilities, MediaEvent, MediaSession, MediaSource, NodeJob, PackageUpload, Peer, PttKeyResult, Telemetry, WifiScanEntry } from '../types';
+import type { DeviceTime, HubEvents, HubTopic, MediaCapabilities, MediaEvent, MediaSession, MediaSource, NodeJob, NodeLabel, PackageUpload, Peer, PttKeyResult, Telemetry, WifiScanEntry } from '../types';
 import {
   fromRadioConfig,
   fromAdminSecret,
@@ -546,6 +546,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HubApi {
     ui: {
       pages: async () => (await get<{ shown: string[] | null }>('/ui/pages')).shown,
       setPages: async (shown) => (await write<{ shown: string[] | null }>('PUT', '/ui/pages', { shown })).shown,
+      nodeLabel: async () => (await get<{ label: NodeLabel }>('/ui/node-label')).label,
+      setNodeLabel: async (label) => (await write<{ label: NodeLabel }>('PUT', '/ui/node-label', { label })).label,
     },
     network: {
       get: async () => toNetwork(await get<WireNetworkState>('/network')),

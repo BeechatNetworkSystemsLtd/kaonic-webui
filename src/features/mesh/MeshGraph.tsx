@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Globe, Minus, Plus, RotateCcw, ShieldCheck, Volume2 } from 'lucide-react';
 import type { Peer } from '@/api';
-import { shortHash } from '@/lib/format';
+import { useNodeName } from '@/data/nodeLabel';
 import { useElementSize } from '@/lib/useElementSize';
 import { KaonicMark } from '@/ui/KaonicMark';
 import { hopDistance, layoutMesh, pathToSelf, SELF, type MeshNode } from './meshLayout';
@@ -110,6 +110,7 @@ const zoomedView = (base: View, zoom: number, from: Anchor, to: Anchor, size: Vi
  * The map fills whatever box it is given.
  */
 export function MeshGraph({ peers, selfIdentity, selfIsAdmin = false, selected, speaking = null, exit = null, onSelect, popup }: MeshGraphProps) {
+  const nodeName = useNodeName();
   const [ref, { width, height }] = useElementSize<HTMLDivElement>();
   const { view, steer, hold, target, shown } = useCamera(HOME);
   const [dragging, setDragging] = useState(false);
@@ -430,7 +431,7 @@ export function MeshGraph({ peers, selfIdentity, selfIsAdmin = false, selected, 
           {placed.map(({ node, screen }) => {
             // Devices are named by their Reticulum identity; a peer's id is its identity hash.
             const identity = node.peer?.id ?? selfIdentity;
-            const name = identity ? shortHash(identity) : 'this device';
+            const name = identity ? nodeName(identity) : 'this device';
             return (
               <button
                 key={node.id}
@@ -450,7 +451,7 @@ export function MeshGraph({ peers, selfIdentity, selfIsAdmin = false, selected, 
                   ['--depth-fade' as string]: clamp(0.3 + screen.scale * 0.7, 0.5, 1),
                 }}
                 aria-pressed={node.id === selected}
-                aria-label={`${node.peer ? describe(node.peer) : `${name}, this device`}${node.id === exit ? ', exit node' : ''}`}
+                aria-label={`${node.peer ? describe(node.peer, name) : `${name}, this device`}${node.id === exit ? ', exit node' : ''}`}
                 onClick={(event) => {
                   event.stopPropagation();
                   select(node.id !== selected ? node.id : null);
@@ -538,10 +539,10 @@ function Popup({ anchor, width, height, children }: { anchor: ScreenPoint; width
   );
 }
 
-function describe(peer: Peer): string {
+function describe(peer: Peer, name: string): string {
   const where = peer.online && peer.hops !== null ? (peer.hops === 1 ? '1 hop away' : `${peer.hops} hops away`) : 'out of range';
   const standing = peer.trust.isAdmin ? 'Kaonic Admin' : peer.list === 'whitelist' ? 'whitelisted' : peer.list === 'blacklist' ? 'blacklisted' : peer.trust.network === 'unprovisioned' ? 'waits to join' : 'not whitelisted';
-  return `${shortHash(peer.id)}, ${peer.codename}${peer.tag ? `, ${peer.tag}` : ''}, ${where}, ${standing}`;
+  return `${name}, ${peer.codename}${peer.tag ? `, ${peer.tag}` : ''}, ${where}, ${standing}`;
 }
 
 /** What the node colours mean. Shown under the map. */

@@ -6,9 +6,10 @@ import type { BandId, LastRadio, NodeDetails, Peer } from '@/api';
 import { errorMessage, validationFields } from '@/api';
 import { nodePagePath } from '@/app/pages';
 import { useAuthState, useDevice, useNodeDetails, useNodeJobs, usePeers, useSetNodeCodename, useSetNodeList } from '@/data/queries';
+import { useNodeName } from '@/data/nodeLabel';
 import { BAND_NAMES } from '@/features/radio/bands';
 import { describeRadio } from '@/features/radio/RadioConfigFields';
-import { formatAgo, seenText, formatDuration, shortHash } from '@/lib/format';
+import { formatAgo, seenText, formatDuration } from '@/lib/format';
 import { Page, PanelGrid } from '@/shell/Page';
 import { Badge, Button, EmptyState, Field, FormError, Input, KeyValues, LoadError, Notice, Panel, Skeleton, Status } from '@/ui';
 import { JobStatus, JOB_NAMES } from './jobs';
@@ -58,6 +59,7 @@ function Frame({ title, titleIcon, description, children }: { title: string; tit
 }
 
 function NodeView({ peer, peers }: { peer: Peer; peers: readonly Peer[] }) {
+  const nodeName = useNodeName();
   // Only the Kaonic Admin manages other nodes, and only those in its network.
   const isAdminDevice = useDevice().data?.isAdmin ?? false;
   const managed = isAdminDevice && peer.list === 'whitelist';
@@ -78,7 +80,7 @@ function NodeView({ peer, peers }: { peer: Peer; peers: readonly Peer[] }) {
   const close = () => setDialog(null);
 
   return (
-    <Frame title={shortHash(peer.id)} titleIcon={<NodeShield peer={peer} size={20} text />} description={[peer.codename, peer.tag].filter(Boolean).join(', ')}>
+    <Frame title={nodeName(peer.id)} titleIcon={<NodeShield peer={peer} size={20} text />} description={[peer.codename, peer.tag].filter(Boolean).join(', ')}>
       {!isAdminDevice ? null : !managed && !peer.trust.isAdmin ? (
         <Notice>
           <span>Only whitelisted nodes can be managed. This one is {peer.list === 'blacklist' ? 'on the blacklist' : 'on neither list'}.</span>
@@ -126,7 +128,7 @@ function NodeView({ peer, peers }: { peer: Peer; peers: readonly Peer[] }) {
           <KeyValues
             rows={[
               ['Hops', <span className="num">{peer.hops ?? dash}</span>],
-              ['Reached through', peer.hops === 1 ? 'direct' : via ? <Link className={`${styles.link} mono`} to={nodePagePath(via.id)}>{shortHash(via.id)}</Link> : dash],
+              ['Reached through', peer.hops === 1 ? 'direct' : via ? <Link className={`${styles.link} mono`} to={nodePagePath(via.id)}>{nodeName(via.id)}</Link> : dash],
               ['Signal (RSSI)', <span className="num">{peer.rssi !== null ? `${peer.rssi} dBm` : dash}</span>],
               ['Round trip', <span className="num">{peer.rttMs !== null ? `${peer.rttMs} ms` : dash}</span>],
               ['IP address', <span className="mono">{peer.tunnelIp ?? dash}</span>],

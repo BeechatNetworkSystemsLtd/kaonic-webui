@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Gauge } from 'lucide-react';
 import { api, type Peer, type SpeedTestInput, type SpeedTestJob, type SpeedTestPhase, type SpeedTestResult } from '@/api';
-import { shortHash } from '@/lib/format';
+import { useNodeName } from '@/data/nodeLabel';
 import { Button, Dialog, Field, Notice, Segmented, Select } from '@/ui';
 import { SpeedChart, SpeedGauge } from './SpeedGauge';
 import { announcement, current, DEFAULT_INPUT, DIRECTION_COLORS, DIRECTION_NAMES, DIRECTIONS, DURATIONS, formatSpeed, MODES, radioText, secondsLeft, speedParts, stageOf, startErrorText, summaryOf, type Stage } from './speedTestView';
@@ -15,6 +15,7 @@ const POLL_MS = 1000;
  * node opens a server for this one test; traffic goes at the lowest priority the radio has.
  */
 export function SpeedTestDialog({ peer, onClose }: { peer: Peer; onClose: () => void }) {
+  const nodeName = useNodeName();
   const [input, setInput] = useState<SpeedTestInput>(DEFAULT_INPUT);
   const [jobId, setJobId] = useState<string | null>(null);
   const start = useMutation({ mutationFn: (choice: SpeedTestInput) => api.speedTest.start(peer.id, choice), onSuccess: (job) => setJobId(job.id) });
@@ -41,7 +42,7 @@ export function SpeedTestDialog({ peer, onClose }: { peer: Peer; onClose: () => 
   };
 
   return (
-    <Dialog title={`Speed test with ${peer.codename || shortHash(peer.id)}`} icon={<Gauge />} onClose={close}>
+    <Dialog title={`Speed test with ${peer.codename || nodeName(peer.id)}`} icon={<Gauge />} onClose={close}>
       <SpeedTestBody
         stage={stage}
         input={input}

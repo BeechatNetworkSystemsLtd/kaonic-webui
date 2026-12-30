@@ -1,7 +1,8 @@
 import { Link } from 'react-router';
 import type { NetworkSharingView, VpnPeer, VpnState } from '@/api';
 import { useVpn, useVpnPackets } from '@/data/queries';
-import { formatBytes, formatClock, formatRate, shortHash } from '@/lib/format';
+import { useNodeName } from '@/data/nodeLabel';
+import { formatBytes, formatClock, formatRate } from '@/lib/format';
 import { Badge, Button, EmptyState, KeyValues, LoadError, Notice, Panel, Skeleton, Status, type Tone } from '@/ui';
 import { formatMs, pingText, usePings } from '@/features/vpn/ping';
 import { settingsStatus } from '@/features/vpn/settingsStatus';
@@ -79,6 +80,7 @@ export function VpnStats({ windowMs }: { windowMs: number }) {
  * button to each and `sharing` (null when the hub does not report it) a network-settings column.
  */
 export function VpnPeers({ peers, ping = false, sharing }: { peers: VpnPeer[]; ping?: boolean; sharing?: NetworkSharingView | null }) {
+  const nodeName = useNodeName();
   const pings = usePings();
   if (peers.length === 0) return <p className={styles.muted}>No node is on the tunnel yet.</p>;
   return (
@@ -115,7 +117,7 @@ export function VpnPeers({ peers, ping = false, sharing }: { peers: VpnPeer[]; p
             return (
               <tr key={peer.peerId}>
                 <th scope="row" className="mono" title={peer.codename ? `${peer.codename} · ${peer.peerId}` : peer.peerId}>
-                  {shortHash(peer.peerId)}
+                  {nodeName(peer.peerId)}
                   {peer.isGateway ? <Badge tone="accent">Exit node</Badge> : null}
                 </th>
                 <td className="num">{peer.tunnelIp ?? '–'}</td>
@@ -153,7 +155,7 @@ export function VpnPeers({ peers, ping = false, sharing }: { peers: VpnPeer[]; p
                           busy={pinged?.running}
                           disabled={pings.running}
                           onClick={() => void pings.run(peer.peerId, peer.tunnelIp!)}
-                          aria-label={`Ping ${shortHash(peer.peerId)}`}
+                          aria-label={`Ping ${nodeName(peer.peerId)}`}
                         >
                           Ping
                         </Button>

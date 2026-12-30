@@ -18,6 +18,7 @@ import {
   type MediaStartRequest,
   type FilterChoice,
   type NetworkState,
+  type NodeLabel,
   type NodeList,
   type Peer,
   type PackageUpload,
@@ -60,6 +61,7 @@ export const keys = {
   bootJob: (id: string) => ['bootJob', id] as const,
   os: ['os'] as const,
   uiPages: ['ui', 'pages'] as const,
+  uiNodeLabel: ['ui', 'node-label'] as const,
   time: ['time'] as const,
   osJob: (id: string) => ['osJob', id] as const,
   network: ['network'] as const,
@@ -199,6 +201,18 @@ export function useSetUiPages() {
     mutationFn: (shown: string[] | null) => api.ui.setPages(shown),
     onMutate: (shown) => client.setQueryData(keys.uiPages, shown),
     onSettled: () => client.invalidateQueries({ queryKey: keys.uiPages }),
+  });
+}
+
+/** What nodes are named by. A hub without the setting names them by id. */
+export const useUiNodeLabel = () => useQuery({ queryKey: keys.uiNodeLabel, queryFn: api.ui.nodeLabel, staleTime: 60_000 });
+
+export function useSetUiNodeLabel() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (label: NodeLabel) => api.ui.setNodeLabel(label),
+    onMutate: (label) => client.setQueryData(keys.uiNodeLabel, label),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.uiNodeLabel }),
   });
 }
 
@@ -669,7 +683,7 @@ export const useStopPttTestTx = () => useMutation({ mutationFn: () => api.ptt.st
 
 /* ── mesh ── */
 
-export const usePeers = () => useQuery({ queryKey: keys.peers, queryFn: api.peers.list, ...live });
+export const usePeers = (enabled = true) => useQuery({ queryKey: keys.peers, queryFn: api.peers.list, enabled, ...live });
 
 /** Moves a node between lists. On the admin device, whitelisting a new node also provisions it. */
 export function useSetNodeList() {

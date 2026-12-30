@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Search } from 'lucide-react';
 import { errorMessage, isApiError } from '@/api';
 import { useAuthState, useDevice, useNetwork, useNetworkSharing, usePeers, useSetExit } from '@/data/queries';
+import { useNodeName, type NameNode } from '@/data/nodeLabel';
 import { shortHash } from '@/lib/format';
 import { Badge, Button, Dialog, LoadError, Notice, Skeleton, StatusDot } from '@/ui';
 import { CONSUMER_LABELS } from './labels';
@@ -28,16 +29,16 @@ export function exitError(error: unknown): string {
   return errorMessage(error);
 }
 
-/** Nodes are named by their short Reticulum id. */
-const nameOf = (node: PickerNode) => (node.self ? `this device (${shortHash(node.id)})` : shortHash(node.id));
+const nameOf = (node: PickerNode, name: NameNode) => (node.self ? `this device (${name(node.id)})` : name(node.id));
 
 /**
  * The node the whole network takes internet from (the exit node). For an admin on the admin
  * device, picking a node, after a confirmation, makes it the only exit node; elsewhere the list
  * only shows which node it is.
- * Type to search by codename, tag, identity prefix, tunnel IP or version; arrows move, Enter picks.
+ * Type to search by codename, tag, identity prefix, serial number, tunnel IP or version; arrows move, Enter picks.
  */
 export function ExitDialog({ onClose }: { onClose: () => void }) {
+  const nodeName = useNodeName();
   const id = useId();
   const listId = `${id}-list`;
   const optionId = (index: number) => `${id}-option-${index}`;
@@ -58,9 +59,9 @@ export function ExitDialog({ onClose }: { onClose: () => void }) {
   const ownInternet = network && network.activeSource !== 'mesh_gateway' ? internetFrom(network) : null;
   // Choosing needs both an admin session and the admin device, which signs the settings.
   const admin = sessionAdmin && (sharing.data?.canEdit ?? network?.sharing?.canEdit ?? false);
-  const using = network ? exitName(network.sharing) : null;
+  const using = network ? exitName(network.sharing, nodeName) : null;
   const nodes = device
-    ? pickerNodes({ id: device.identityHash, codename: device.codename, version: device.versions.hub, internetFrom: ownInternet }, peers ?? [], sharing.data ?? null)
+    ? pickerNodes({ id: device.identityHash, serial: device.serial, codename: device.codename, version: device.versions.hub, internetFrom: ownInternet }, peers ?? [], sharing.data ?? null)
     : [];
   const rows = pickerRows(nodes, query, recents);
   const exit = nodes.find((node) => node.exit);
@@ -116,13 +117,13 @@ export function ExitDialog({ onClose }: { onClose: () => void }) {
       ) : sharing.isError ? (
         <LoadError error={sharing.error} onRetry={() => void sharing.refetch()} />
       ) : confirming !== undefined ? (
-        <ConfirmExit node={confirming} replaced={listed.filter((id) => id !== confirming?.id).map(shortHash)} busy={setExit.isPending} onConfirm={() => apply(confirming)} onCancel={() => setConfirming(undefined)} />
+        <ConfirmExit node={confirming} replaced={listed.filter((id) => id !== confirming?.id).map(nodeName)} busy={setExit.isPending} onConfirm={() => apply(confirming)} onCancel={() => setConfirming(undefined)} />
       ) : (
         <>
           <p className={shared.lead}>
             {exit ? (
               <>
-                The network's exit node is <strong>{nameOf(exit)}</strong>.
+                The network's exit node is <strong>{nameOf(exit, nodeName)}</strong>.
               </>
             ) : (
               'No exit node is chosen: nodes use only their own internet.'
@@ -191,9 +192,9 @@ export function ExitDialog({ onClose }: { onClose: () => void }) {
                     <span className={styles.names}>
                       <span className={styles.codename}>
                         {node.self ? 'This device · ' : null}
-                        {/* Search hits index the full id: only those in its first four characters show in the short form. */}
+                        {/* Search hits index the full id: only those in its first four characters show in the short form, and none in a serial. */}
                         <span className="mono">
-                          <Marked text={shortHash(node.id)} at={hits.id?.filter((at) => at < 4)} />
+                          <Marked text={nodeName(node.id)} at={nodeName(node.id) === shortHash(node.id) ? hits.id?.filter((at) => at < 4) : undefined} />
                         </span>
                         {node.tag ? (
                           <span className={styles.tag}>
@@ -256,7 +257,7 @@ export function ExitDialog({ onClose }: { onClose: () => void }) {
 interface ConfirmExitProps {
   /** The new exit node; null turns sharing off. */
   node: PickerNode | null;
-  /** The listed exit nodes the choice takes off the list, by short id. */
+  /** The listed exit nodes the choice takes off the list, by name. */
   replaced: string[];
   busy: boolean;
   onConfirm: () => void;
@@ -265,11 +266,12 @@ interface ConfirmExitProps {
 
 /** What replacing the exit nodes, or turning sharing off, does to the whole network, before it is signed. */
 function ConfirmExit({ node, replaced, busy, onConfirm, onCancel }: ConfirmExitProps) {
+  const nodeName = useNodeName();
   return (
     <>
       {node ? (
         <p className={shared.lead}>
-          Make <strong>{nameOf(node)}</strong> the only exit node? Every node in the network will route its internet through it.
+          Make <strong>{nameOf(node, nodeName)}</strong> the only exit node? Every node in the network will route its internet through it.
           {replaced.length > 0 ? ` Removed from the exit nodes: ${replaced.join(', ')}.` : null}
         </p>
       ) : (
@@ -282,7 +284,7 @@ function ConfirmExit({ node, replaced, busy, onConfirm, onCancel }: ConfirmExitP
       ) : null}
       <div className={shared.formActions}>
         <Button variant="primary" busy={busy} onClick={onConfirm}>
-          {node ? `Make ${shortHash(node.id)} the exit node` : 'Turn sharing off'}
+          {node ? `Make ${nodeName(node.id)} the exit node` : 'Turn sharing off'}
         </Button>
         <Button onClick={onCancel} disabled={busy}>
           Cancel

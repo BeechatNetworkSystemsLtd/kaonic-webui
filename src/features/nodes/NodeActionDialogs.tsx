@@ -2,9 +2,10 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { FileArchive } from 'lucide-react';
 import { errorMessage, validationFields, type BandId, type Peer, type RadioBand, type RemotePttSettings } from '@/api';
 import { useAuthState, useNodeAction, useRadioBands, useUploadNodeUpdate, type NodeAction } from '@/data/queries';
+import { useNodeName } from '@/data/nodeLabel';
 import { BAND_IDS, BAND_NAMES } from '@/features/radio/bands';
 import { RadioConfigFields, useRadioDraft } from '@/features/radio/RadioConfigFields';
-import { formatMegabytes, shortHash } from '@/lib/format';
+import { formatMegabytes } from '@/lib/format';
 import { Button, Dialog, Field, FormError, Input, LoadError, Notice, Select, Skeleton } from '@/ui';
 import wizard from '@/features/system/UpdateOs.module.css';
 import styles from './NodeActionDialogs.module.css';
@@ -25,11 +26,12 @@ const countOf = (nodes: Peer[]) => (nodes.length === 1 ? '1 node' : `${nodes.len
 
 /** The nodes an action will touch, so nobody starts it on the wrong ones. */
 function NodeNames({ nodes, note }: { nodes: Peer[]; note?: (peer: Peer) => string | null }) {
+  const nodeName = useNodeName();
   return (
     <ul className={styles.nodes}>
       {nodes.map((peer) => (
         <li key={peer.id}>
-          <span className="mono">{shortHash(peer.id)}</span>
+          <span className="mono">{nodeName(peer.id)}</span>
           <span className="muted">{peer.codename}</span>
           {note?.(peer) ? <span className={styles.note}>{note(peer)}</span> : null}
         </li>
@@ -314,10 +316,11 @@ export function TalkSettingsDialog({ nodes, onClose, current }: TalkSettingsDial
 
 /** Blocking is for the whole network and takes a node out of it: asked once more. */
 export function BlockDialog({ peer, busy, error, onBlock, onClose }: { peer: Peer; busy: boolean; error: unknown; onBlock: () => void; onClose: () => void }) {
+  const nodeName = useNodeName();
   return (
     <Dialog title="Block this node?" onClose={onClose}>
       <p>
-        Every node of your network will refuse <span className="mono">{shortHash(peer.id)}</span> ({peer.codename || 'no codename'}).
+        Every node of your network will refuse <span className="mono">{nodeName(peer.id)}</span> ({peer.codename || 'no codename'}).
         {peer.list === 'whitelist' ? ' It is taken out of the network, and the talk group key is changed so it can no longer listen.' : ''}
       </p>
       <FormError error={error} />

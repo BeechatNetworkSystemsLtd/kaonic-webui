@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Download, Pause, Play } from 'lucide-react';
 import type { BandId, FrameKind, LinkPurpose, RadioFrame } from '@/api';
 import { useDevice } from '@/data/queries';
+import { useNodeName, type NameNode } from '@/data/nodeLabel';
 import { fileStamp, saveFile } from '@/lib/download';
 import { BAND_IDS, BAND_NAMES } from '@/features/radio/bands';
 import { formatBytes, formatClock, formatFrequency, shortHash } from '@/lib/format';
@@ -45,9 +46,9 @@ const KIND_TONE: Record<FrameKind, Tone> = {
 };
 
 /** Who a frame was for or from, as well as the hub could tell. */
-function frameNode(frame: RadioFrame): string {
+function frameNode(frame: RadioFrame, nodeName: NameNode): string {
   if (frame.peer) return frame.peer;
-  if (frame.peerId) return shortHash(frame.peerId);
+  if (frame.peerId) return nodeName(frame.peerId);
   if (frame.linkId) return `Link ${shortHash(frame.linkId)}`;
   if (frame.destinationType === 'link' && frame.destination) return `Link ${shortHash(frame.destination)}`;
   if (frame.destination) return shortHash(frame.destination);
@@ -289,6 +290,7 @@ function SizeHistogram({ frames }: { frames: readonly RadioFrame[] }) {
 }
 
 function FrameTable({ frames, onSelect }: { frames: readonly RadioFrame[]; onSelect: (frame: RadioFrame) => void }) {
+  const nodeName = useNodeName();
   // Newest first; only the latest are drawn.
   const rows = useMemo(() => frames.slice(-SHOWN_ROWS).reverse(), [frames]);
   return (
@@ -331,7 +333,7 @@ function FrameTable({ frames, onSelect }: { frames: readonly RadioFrame[]; onSel
                     </>
                   ) : null}
                 </td>
-                <td title={frame.peerId ?? frame.destination ?? undefined}>{frameNode(frame)}</td>
+                <td title={frame.peerId ?? frame.destination ?? undefined}>{frameNode(frame, nodeName)}</td>
                 <td className={`${styles.number} num`}>{frame.hops ?? '–'}</td>
                 <td className={`${styles.number} num`}>{frame.len} B</td>
                 <td className={`${styles.number} num`}>{frame.rssi !== null ? `${frame.rssi} dBm` : '–'}</td>

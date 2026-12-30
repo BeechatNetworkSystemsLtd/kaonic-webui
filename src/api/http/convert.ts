@@ -738,6 +738,7 @@ export const toPeer = (wire: WirePeer): Peer => ({
   rssi: wire.rssi,
   rttMs: wire.link.rtt_ms,
   tunnelIp: wire.tunnel_ip,
+  ...(wire.serial ? { serial: wire.serial } : {}),
   ...(wire.last_radio ? { lastRadio: { config: toRadioConfig(wire.last_radio.config), source: wire.last_radio.source, changeId: wire.last_radio.change_id, ts: wire.last_radio.ts_ms } } : {}),
   trust: {
     network: wire.trust.network,

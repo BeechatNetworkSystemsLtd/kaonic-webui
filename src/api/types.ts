@@ -704,12 +704,17 @@ export interface Peer {
   trust: PeerTrust;
   /** On the admin device: the mesh band settings the node last ran, as far as the admin knows. */
   lastRadio?: LastRadio | null;
+  /** On the admin device: the serial number, once the node was asked about itself. */
+  serial?: string;
   link: {
     state: LinkState;
     /** Why the last link was refused or dropped. */
     detail: string | null;
   };
 }
+
+/** What the UI names nodes by: the short id, or the short serial number. */
+export type NodeLabel = 'id' | 'serial';
 
 /* ── managing other nodes ── */
 

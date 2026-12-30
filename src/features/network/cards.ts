@@ -1,4 +1,5 @@
 import type { ExposeId, NetworkSharing, NetworkSharingView, NetworkState, Peer, PortMesh, PortStatus, SourceId } from '@/api';
+import type { NameNode } from '@/data/nodeLabel';
 import { shortHash } from '@/lib/format';
 import type { NetworkToggle } from '@/data/queries';
 import type { Tone } from '@/ui';
@@ -99,9 +100,9 @@ export function internetFrom(network: NetworkState): string | null {
 export const ONLY_ADMIN = 'Only the Kaonic Admin can choose the exit node.';
 export const OLD_HUB = 'Needs a newer hub';
 
-/** The exit node this node takes internet through, as a short Reticulum id; null while it takes none. */
-export function exitName(sharing: NetworkSharing | null): string | null {
-  return sharing?.exitId ? shortHash(sharing.exitId) : null;
+/** The exit node this node takes internet through, by its short Reticulum id or as `name` has it; null while it takes none. */
+export function exitName(sharing: NetworkSharing | null, name: NameNode = shortHash): string | null {
+  return sharing?.exitId ? name(sharing.exitId) : null;
 }
 
 /**

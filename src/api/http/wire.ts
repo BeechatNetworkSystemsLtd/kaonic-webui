@@ -530,6 +530,7 @@ export interface WirePeer {
   link: { state: 'none' | 'pending' | 'active' | 'refused' | 'no_answer'; rtt_ms: number | null; detail: string | null };
   tunnel_ip: string | null;
   last_radio?: { config: WireRadioConfig; source: 'confirmed' | 'stayed' | 'assumed' | 'reported'; change_id: string | null; ts_ms: number } | null;
+  serial?: string;
 }
 
 export interface WireMeshPacket {
