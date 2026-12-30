@@ -235,7 +235,11 @@ export class RtpJpegAssembler {
   private broken = false;
   private size = 0;
 
-  constructor(private readonly onFrame: (jpeg: Uint8Array) => void) {}
+  /** `onBroken`: a frame with missing packets was dropped. */
+  constructor(
+    private readonly onFrame: (jpeg: Uint8Array) => void,
+    private readonly onBroken?: () => void,
+  ) {}
 
   push(packet: Uint8Array): void {
     if (packet.length < 20 || packet[0]! >> 6 !== 2) return;
@@ -255,6 +259,8 @@ export class RtpJpegAssembler {
       offset += 4;
     }
     if (timestamp !== this.timestamp) {
+      // The frame before never got its last packet.
+      if (this.timestamp !== -1) this.onBroken?.();
       this.timestamp = timestamp;
       this.parts = [];
       this.received = 0;
@@ -286,6 +292,7 @@ export class RtpJpegAssembler {
     if (!this.broken) this.parts.push(data.slice());
     if (marker) {
       if (!this.broken && this.header) this.onFrame(concat([this.header, ...this.parts, Uint8Array.of(0xff, 0xd9)]));
+      else this.onBroken?.();
       this.timestamp = -1;
     }
   }

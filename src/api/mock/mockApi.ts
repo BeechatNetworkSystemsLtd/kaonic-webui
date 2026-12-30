@@ -63,6 +63,7 @@ import type {
   VpnPing,
   VpnRemoteRoute,
   VpnShareSettings,
+  MediaEvent,
   MediaSession,
   MediaStartRequest,
 } from '../types';
@@ -161,6 +162,26 @@ const jitter = (value: number, spread: number, min: number, max: number) =>
 
 export function createMockApi(options: MockOptions = {}): HubApi {
   let mediaSession: MediaSession | null = null;
+  const mediaLog = Date.now();
+  const mediaEvents: MediaEvent[] = [];
+  const mediaEvent = (level: MediaEvent['level'], origin: MediaEvent['origin'], message: string, count = 1) =>
+    mediaEvents.push({ id: mediaEvents.length + 1, atMs: Date.now(), level, origin, message, count });
+  /** The running stream as it would be by now: 15 fps at about 300 kbit/s, with a little loss on the way. */
+  const mediaNow = (session: MediaSession): MediaSession => {
+    const seconds = (Date.now() - session.startedAt) / 1000;
+    const packets = Math.round(seconds * 45);
+    const bytes = Math.round(seconds * 37_500);
+    const producer = session.role === 'producer';
+    return {
+      ...session,
+      format: 'mpegts',
+      outputs: session.outputs.map((output) => ({
+        ...output,
+        stats: { packets, bytes, frames: Math.round(seconds * 15), kbps: 300, droppedFull: 0, droppedLate: output.kind === 'peer' ? Math.round(seconds / 20) : 0, errors: 0, lastError: null },
+      })),
+      stats: { ...session.stats, inPackets: packets, inBytes: bytes, inKbps: 300, fps: 15, frames: Math.round(seconds * 15), keyframes: Math.round(seconds / 2), lost: producer ? 0 : Math.round(seconds * 1.5), silentMs: 60, sentPackets: packets, previews: 1, previewMissed: 0 },
+    };
+  };
   const { latencyMs = 250, storage = defaultStore(), tickMs = 2000 } = options;
   const bootedAt = Date.now() - 4 * 3600 * 1000;
 
@@ -1853,17 +1874,21 @@ export function createMockApi(options: MockOptions = {}): HubApi {
               { format: 'yuyv' as const, sizes: [{ width: 640, height: 360, fps: [30, 15, 5] }] },
             ],
           },
+          { device: '/dev/video10', name: 'H.265 camera', formats: [{ format: 'h265' as const, sizes: [{ width: 640, height: 360, fps: [15] }] }] },
         ],
         cpuH264: true,
         cameraH264: false,
+        cameraH265: true,
         gstreamer: true,
+        gstreamerChecking: false,
         files: [{ name: 'demo-720p.ts', bytes: 5_166_240 }],
         mediaDir: '/usr/local/media',
         mtu: 786,
         defaultPort: 5600,
         paceKbps: 1200,
       })),
-      session: authed(() => mediaSession),
+      session: authed(() => mediaSession && mediaNow(mediaSession)),
+      log: authed(() => ({ log: mediaLog, seq: mediaEvents.length, nowMs: Date.now(), events: mediaEvents })),
       start: authed((request: MediaStartRequest) => {
         if (mediaSession) throw new ApiError('conflict', 'A stream is running; stop it first.');
         mediaSession = {
@@ -1871,16 +1896,23 @@ export function createMockApi(options: MockOptions = {}): HubApi {
           role: request.source.kind === 'udp' ? 'consumer' : 'producer',
           source: request.source,
           outputs: request.outputs.map((output) =>
-            output.kind === 'peer' ? { kind: 'peer' as const, peerId: output.peerId, address: `10.77.0.2:${output.port ?? 5600}` } : { kind: 'host' as const, peerId: null, address: `${output.host}:${output.port}` },
+            output.kind === 'peer' ? { kind: 'peer' as const, peerId: output.peerId, address: `10.77.0.2:${output.port ?? 5600}`, stats: null } : { kind: 'host' as const, peerId: null, address: `${output.host}:${output.port}`, stats: null },
           ),
           format: null,
           startedAt: Date.now(),
-          stats: { inPackets: 0, inKbps: 0, sentPackets: 0, dropped: 0, rejected: 0, sendErrors: 0, previews: 0 },
+          stats: { inPackets: 0, inBytes: 0, inKbps: 0, fps: 0, frames: 0, keyframes: 0, lost: 0, silentMs: null, sentPackets: 0, dropped: 0, rejected: 0, sendErrors: 0, previews: 0, previewMissed: 0 },
           error: null,
         };
+        mediaEvent('info', 'stream', 'Started: /dev/video10, H.265 640x360 at 15 fps, to node 7b167f57 (10.77.0.2:5600).');
+        mediaEvent('info', 'gstreamer', 'GStreamer started: v4l2src device=/dev/video10 ! video/x-h265,stream-format=byte-stream,alignment=au,width=640,height=360,framerate=15/1 ! h265parse config-interval=-1 ! mpegtsmux alignment=7 ! udpsink host=127.0.0.1 port=40123 sync=false async=false');
+        mediaEvent('info', 'stream', 'The first data came after 1.4 s: MPEG-TS from 127.0.0.1.');
+        mediaEvent('warn', 'gstreamer', 'v4l2src0: lost frames detected: count = 4 - ts: 0:00:12.063473336', 14);
+        mediaEvent('error', 'stream', 'The source gives no video any more, although it has not reported an error.');
+        mediaEvent('info', 'stream', 'Video is back after 9 s.');
         return mediaSession;
       }),
       stop: authed(() => {
+        if (mediaSession) mediaEvent('info', 'stream', 'Stopped on request.');
         mediaSession = null;
       }),
       previewUrl: () => null,

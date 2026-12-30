@@ -42,6 +42,7 @@ import {
   type WifiNetworkPatch,
   type WifiScanResults,
 } from '@/api';
+import { mergeMediaLog, type MediaLog } from './mediaLog';
 
 /*
  * All server state goes through here: one query key per resource, one hook per
@@ -490,14 +491,32 @@ export function useStopRadioTest() {
   });
 }
 
-/** Cameras, encoders and files on this node; read once per visit. */
+/** Cameras, encoders and files on this node; read once per visit, and again while GStreamer is being checked. */
 export function useMediaCapabilities() {
-  return useQuery({ queryKey: ['media', 'capabilities'], queryFn: () => api.media.capabilities(), staleTime: 30_000 });
+  return useQuery({
+    queryKey: ['media', 'capabilities'],
+    queryFn: () => api.media.capabilities(),
+    staleTime: 30_000,
+    refetchInterval: (query) => (query.state.data?.gstreamerChecking ? 3000 : false),
+  });
 }
 
 /** The node's stream, polled for its statistics. */
 export function useMediaSession() {
   return useQuery({ queryKey: ['media', 'session'], queryFn: () => api.media.session(), refetchInterval: 2000 });
+}
+
+/** What happened to the node's streams, read piece by piece. */
+export function useMediaLog() {
+  const client = useQueryClient();
+  return useQuery({
+    queryKey: ['media', 'log'],
+    queryFn: async () => {
+      const known = client.getQueryData<MediaLog>(['media', 'log']);
+      return mergeMediaLog(known, await api.media.log(known), Date.now());
+    },
+    refetchInterval: 2000,
+  });
 }
 
 export function useStartMedia() {

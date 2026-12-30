@@ -17,15 +17,19 @@
   gap: var(--s3);
 }
 
+/* Fields side by side start at the same height, whatever hint one of them has below. */
 .row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: var(--s3);
-  align-items: end;
+  align-items: start;
 }
 
-.row > * {
-  flex: 1 1 120px;
+.switchRow {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+  font-size: var(--text-sm);
 }
 
 .actions {
@@ -77,4 +81,88 @@
 
 .stats {
   font-size: var(--text-sm);
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.diagnostics {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+
+.groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: var(--s4) var(--s5);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+}
+
+.groupTitle {
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+
+.bad {
+  font-weight: 600;
+  color: var(--warn);
+}
+
+.logHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+
+.log {
+  max-height: 300px;
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: var(--text-sm);
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: 96px 84px 84px minmax(0, 1fr);
+  gap: var(--s3);
+  align-items: baseline;
+  padding: var(--s1) var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+
+.entry:last-child {
+  border-bottom: 0;
+}
+
+.entry time,
+.origin,
+.count {
+  color: var(--text-muted);
+}
+
+.message {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 700px) {
+  .entry {
+    grid-template-columns: auto auto 1fr;
+    gap: 0 var(--s3);
+  }
+
+  .message {
+    grid-column: 1 / -1;
+  }
 }

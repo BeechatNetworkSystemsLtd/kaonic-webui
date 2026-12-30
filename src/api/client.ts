@@ -1,6 +1,7 @@
 import type {
   Adaptation,
   MediaCapabilities,
+  MediaLogPart,
   MediaSession,
   MediaStartRequest,
   AdaptationHistory,
@@ -314,6 +315,8 @@ export interface HubApi {
     /** Cameras, encoders and files on this node. */
     capabilities(): Promise<MediaCapabilities>;
     session(): Promise<MediaSession | null>;
+    /** What happened to the streams; only what is new after `since`, if given. */
+    log(since?: { log: number; seq: number }): Promise<MediaLogPart>;
     /** Starts a stream (a camera or file to other nodes, or receiving one). */
     start(request: MediaStartRequest): Promise<MediaSession | null>;
     stop(): Promise<void>;

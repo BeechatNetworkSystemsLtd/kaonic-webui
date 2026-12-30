@@ -1,6 +1,6 @@
 import type { HubApi } from '../client';
 import { ApiError } from '../errors';
-import type { DeviceTime, HubEvents, HubTopic, MediaCapabilities, MediaSession, MediaSource, NodeJob, PackageUpload, Peer, PttKeyResult, Telemetry, WifiScanEntry } from '../types';
+import type { DeviceTime, HubEvents, HubTopic, MediaCapabilities, MediaEvent, MediaSession, MediaSource, NodeJob, PackageUpload, Peer, PttKeyResult, Telemetry, WifiScanEntry } from '../types';
 import {
   fromRadioConfig,
   fromAdminSecret,
@@ -137,7 +137,7 @@ function defaultMediaPreviewUrl(): string {
 
 /* The media wire format: snake_case on the wire, camelCase here. */
 type WireMediaSource =
-  | { kind: 'camera'; device: string; width: number; height: number; fps: number; codec: 'mjpeg' | 'h264'; encoder: 'camera' | 'cpu'; bitrate_kbps?: number | null }
+  | { kind: 'camera'; device: string; width: number; height: number; fps: number; codec: 'mjpeg' | 'h264' | 'h265'; encoder: 'camera' | 'cpu'; bitrate_kbps?: number | null }
   | { kind: 'file'; name: string; repeat: boolean }
   | { kind: 'udp'; port: number };
 
@@ -145,17 +145,17 @@ interface WireMediaSession {
   state: 'running' | 'failed' | 'ended';
   role: 'producer' | 'consumer';
   source: WireMediaSource;
-  outputs: { kind: 'peer' | 'host'; peer_id?: string; address: string }[];
+  outputs: { kind: 'peer' | 'host'; peer_id?: string; address: string; stats?: { packets: number; bytes: number; frames: number; kbps: number; dropped_full: number; dropped_late: number; errors: number; last_error: string | null } }[];
   format: 'mpegts' | 'rtp-jpeg' | null;
   started_ts_ms: number;
-  stats: { in_packets: number; in_kbps: number; sent_packets: number; dropped: number; rejected: number; send_errors: number; previews: number };
+  stats: { in_packets: number; in_kbps: number; sent_packets: number; dropped: number; rejected: number; send_errors: number; previews: number; in_bytes?: number; fps?: number; frames?: number; keyframes?: number; lost?: number; silent_ms?: number | null; preview_missed?: number };
   error: string | null;
 }
 
 interface WireMediaCapabilities {
   default_port: number;
   pace_kbps: number;
-  capabilities: Omit<MediaCapabilities, 'cpuH264' | 'cameraH264' | 'mediaDir' | 'defaultPort' | 'paceKbps'> & { cpu_h264: boolean; camera_h264: boolean; media_dir: string | null };
+  capabilities: Omit<MediaCapabilities, 'cpuH264' | 'cameraH264' | 'cameraH265' | 'gstreamerChecking' | 'mediaDir' | 'defaultPort' | 'paceKbps'> & { cpu_h264: boolean; camera_h264: boolean; camera_h265?: boolean; gstreamer_checking?: boolean; media_dir: string | null };
 }
 
 function toMediaSource(wire: WireMediaSource): MediaSource {
@@ -174,11 +174,34 @@ const toMediaSession = (wire: WireMediaSession | null): MediaSession | null =>
     state: wire.state,
     role: wire.role,
     source: toMediaSource(wire.source),
-    outputs: wire.outputs.map((output) => ({ kind: output.kind, peerId: output.peer_id ?? null, address: output.address })),
+    outputs: wire.outputs.map((output) => ({
+      kind: output.kind,
+      peerId: output.peer_id ?? null,
+      address: output.address,
+      stats: output.stats
+        ? {
+            packets: output.stats.packets,
+            bytes: output.stats.bytes,
+            frames: output.stats.frames,
+            kbps: output.stats.kbps,
+            droppedFull: output.stats.dropped_full,
+            droppedLate: output.stats.dropped_late,
+            errors: output.stats.errors,
+            lastError: output.stats.last_error,
+          }
+        : null,
+    })),
     format: wire.format,
     startedAt: wire.started_ts_ms,
     stats: {
       inPackets: wire.stats.in_packets,
+      inBytes: wire.stats.in_bytes ?? null,
+      fps: wire.stats.fps ?? null,
+      frames: wire.stats.frames ?? null,
+      keyframes: wire.stats.keyframes ?? null,
+      lost: wire.stats.lost ?? null,
+      silentMs: wire.stats.silent_ms ?? null,
+      previewMissed: wire.stats.preview_missed ?? null,
       inKbps: wire.stats.in_kbps,
       sentPackets: wire.stats.sent_packets,
       dropped: wire.stats.dropped,
@@ -618,8 +641,12 @@ export function createHttpApi(options: HttpApiOptions = {}): HubApi {
     media: {
       capabilities: async () => {
         const wire = await get<WireMediaCapabilities>('/media/capabilities');
-        const { cpu_h264, camera_h264, media_dir, ...rest } = wire.capabilities;
-        return { ...rest, cpuH264: cpu_h264, cameraH264: camera_h264, mediaDir: media_dir, defaultPort: wire.default_port, paceKbps: wire.pace_kbps };
+        const { cpu_h264, camera_h264, camera_h265, gstreamer_checking, media_dir, ...rest } = wire.capabilities;
+        return { ...rest, cpuH264: cpu_h264, cameraH264: camera_h264, cameraH265: camera_h265 ?? false, gstreamerChecking: gstreamer_checking ?? false, mediaDir: media_dir, defaultPort: wire.default_port, paceKbps: wire.pace_kbps };
+      },
+      log: async (since) => {
+        const wire = await get<{ log: number; seq: number; now_ms: number; events: (Omit<MediaEvent, 'atMs'> & { at_ms: number })[] }>(`/media/log${since ? `?log=${since.log}&after=${since.seq}` : ''}`);
+        return { log: wire.log, seq: wire.seq, nowMs: wire.now_ms, events: wire.events.map(({ at_ms, ...event }) => ({ ...event, atMs: at_ms })) };
       },
       session: async () => toMediaSession((await get<{ session: WireMediaSession | null }>('/media/session')).session),
       start: async (request) =>

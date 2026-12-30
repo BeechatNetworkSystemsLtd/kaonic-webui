@@ -28,15 +28,23 @@ describe('media decoding', () => {
 
   it('drops an RTP/JPEG frame that lost a packet or has reserved Q', () => {
     const frames: Uint8Array[] = [];
-    const assembler = new RtpJpegAssembler((jpeg) => frames.push(jpeg));
+    let broken = 0;
+    const assembler = new RtpJpegAssembler(
+      (jpeg) => frames.push(jpeg),
+      () => (broken += 1),
+    );
     const rtp = (marker: boolean, ts: number) => [0x80, (marker ? 0x80 : 0) | 26, 0, 1, 0, 0, 0, ts, 0, 0, 0, 1];
     // The second fragment starts at 5, but only 2 bytes came before it.
     assembler.push(Uint8Array.from([...rtp(false, 1), 0, 0, 0, 0, 1, 50, 40, 30, 0xaa, 0xbb]));
     assembler.push(Uint8Array.from([...rtp(true, 1), 0, 0, 0, 5, 1, 50, 40, 30, 0xcc]));
     assembler.push(Uint8Array.from([...rtp(true, 2), 0, 0, 0, 0, 1, 110, 40, 30, 0xaa]));
     expect(frames).toHaveLength(0);
+    expect(broken).toBe(2);
+    // A frame whose last packet never came is known to be broken when the next one begins.
+    assembler.push(Uint8Array.from([...rtp(false, 9), 0, 0, 0, 0, 1, 50, 40, 30, 0xaa]));
     assembler.push(Uint8Array.from([...rtp(true, 3), 0, 0, 0, 0, 1, 50, 40, 30, 0xaa]));
     expect(frames).toHaveLength(1);
+    expect(broken).toBe(3);
   });
 
   it('rebuilds a JPEG from RTP/JPEG packets with in-band tables', () => {

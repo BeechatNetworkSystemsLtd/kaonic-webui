@@ -1582,7 +1582,7 @@ export interface AdaptationHistory {
 
 /* ── media streams ── */
 
-export type MediaCodec = 'mjpeg' | 'h264';
+export type MediaCodec = 'mjpeg' | 'h264' | 'h265';
 /** Who encodes: the camera itself, or this node's CPU. */
 export type MediaEncoder = 'camera' | 'cpu';
 
@@ -1595,14 +1595,18 @@ export interface MediaCameraSize {
 export interface MediaCamera {
   device: string;
   name: string;
-  formats: { format: 'mjpeg' | 'yuyv' | 'h264'; sizes: MediaCameraSize[] }[];
+  formats: { format: 'mjpeg' | 'yuyv' | 'h264' | 'h265'; sizes: MediaCameraSize[] }[];
 }
 
 export interface MediaCapabilities {
   cameras: MediaCamera[];
   cpuH264: boolean;
   cameraH264: boolean;
+  /** H.265 from a camera that encodes it. */
+  cameraH265: boolean;
   gstreamer: boolean;
+  /** GStreamer is still being checked: the encoders are not known yet. */
+  gstreamerChecking: boolean;
   files: { name: string; bytes: number }[];
   /** The folder video files are read from, or null when it cannot be used. */
   mediaDir: string | null;
@@ -1630,11 +1634,67 @@ export interface MediaSession {
   state: 'running' | 'failed' | 'ended';
   role: 'producer' | 'consumer';
   source: MediaSource;
-  outputs: { kind: 'peer' | 'host'; peerId: string | null; address: string }[];
+  outputs: { kind: 'peer' | 'host'; peerId: string | null; address: string; stats: MediaOutputStats | null }[];
   /** How the stream is carried, once its first packet is seen. */
   format: 'mpegts' | 'rtp-jpeg' | null;
   startedAt: number;
-  /** `rejected`: datagrams from senders that are not other nodes, too large, or not of the stream's format. */
-  stats: { inPackets: number; inKbps: number; sentPackets: number; dropped: number; rejected: number; sendErrors: number; previews: number };
+  stats: MediaStats;
   error: string | null;
+}
+
+/** Null where the node's hub is too old to count it. */
+export interface MediaStats {
+  inPackets: number;
+  inBytes: number | null;
+  /** Over the last seconds, like `fps`. */
+  inKbps: number;
+  fps: number | null;
+  frames: number | null;
+  keyframes: number | null;
+  /** Packets missing from the stream as it reached the node. */
+  lost: number | null;
+  /** Time since the last packet; null before the first. */
+  silentMs: number | null;
+  sentPackets: number;
+  dropped: number;
+  /** Datagrams from senders that are not other nodes, too large, or not of the stream's format. */
+  rejected: number;
+  sendErrors: number;
+  previews: number;
+  /** Packets that preview browsers were too slow to take. */
+  previewMissed: number | null;
+}
+
+export interface MediaOutputStats {
+  packets: number;
+  bytes: number;
+  frames: number;
+  kbps: number;
+  /** Not sent: the queue was full, or the packet waited in it for too long. */
+  droppedFull: number;
+  droppedLate: number;
+  errors: number;
+  lastError: string | null;
+}
+
+export type MediaEventLevel = 'info' | 'warn' | 'error';
+
+/** Something that happened to a stream on the node, also before the current one. */
+export interface MediaEvent {
+  id: number;
+  /** By the node's clock. */
+  atMs: number;
+  level: MediaEventLevel;
+  origin: 'stream' | 'gstreamer' | 'preview';
+  message: string;
+  /** Repeated GStreamer messages are one event. */
+  count: number;
+}
+
+/** The events changed since the last read. Another `log` than before means the hub was restarted. */
+export interface MediaLogPart {
+  log: number;
+  seq: number;
+  nowMs: number;
+  events: MediaEvent[];
 }
