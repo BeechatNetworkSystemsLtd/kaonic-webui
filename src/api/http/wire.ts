@@ -269,6 +269,8 @@ export interface WireSwitchNodes {
   missing: WireSwitchNode[];
   confirmed: WireSwitchNode[];
   older_hubs: WireSwitchNode[];
+  /** Missing on hubs up to 0.4.2. */
+  unreached?: WireSwitchNode[];
 }
 
 export interface WireRadioBand {

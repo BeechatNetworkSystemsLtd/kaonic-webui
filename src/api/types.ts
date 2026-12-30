@@ -449,6 +449,8 @@ export interface SwitchNodes {
   confirmed: SwitchNode[];
   /** Hubs up to 0.3.2: sent the older message, they cannot confirm. */
   olderHubs: SwitchNode[];
+  /** On the air without a secure link: not told, they stay on the old settings. */
+  unreached: SwitchNode[];
 }
 
 export type SwitchStage = 'preparing' | 'scheduled' | 'confirming' | 'cancelling';

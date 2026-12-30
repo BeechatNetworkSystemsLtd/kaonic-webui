@@ -1712,7 +1712,7 @@ export function createMockApi(options: MockOptions = {}): HubApi {
         const switchAt = Date.now() + delay;
         const changeId = Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, '0');
         const nodes = peers.filter((peer) => peer.trust.network === 'ours').map((peer) => ({ id: peer.id, codename: peer.codename || null }));
-        const answers = { targets: nodes.length, accepted: [] as typeof nodes, refused: [] as typeof nodes, missing: [...nodes], confirmed: [] as typeof nodes, olderHubs: [] as typeof nodes };
+        const answers = { targets: nodes.length, accepted: [] as typeof nodes, refused: [] as typeof nodes, missing: [...nodes], confirmed: [] as typeof nodes, olderHubs: [] as typeof nodes, unreached: [] as typeof nodes };
         const pending = { at: switchAt, switched: false, config, changeId, stage: 'preparing' as const, nodes: answers };
         band.pendingSwitch = pending;
         band.lastSwitch = null;

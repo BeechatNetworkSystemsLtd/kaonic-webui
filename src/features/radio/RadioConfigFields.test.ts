@@ -18,4 +18,14 @@ describe('draftProblems', () => {
     expect(draftProblems({ ...low, adaptation: powerOff }, limits)['adaptation.power.min']).toBeUndefined();
     expect(draftProblems({ ...low, adaptation: { ...ADAPTATION_DEFAULT, enabled: true } }, limits)).toEqual({});
   });
+
+  it('names what 4-FSK and the fastest QPSK mode need', async () => {
+    const { config } = await band();
+    const fsk = { kind: 'fsk' as const, symbolRateKhz: 200, modulationIndex: 1, order: 4 as const, fec: false, whitening: true, preamble: 8 };
+    expect(draftProblems({ ...config, modulation: { ...fsk, bt: 0.5 } }, limits)['modulation.bt']).toBeDefined();
+    expect(draftProblems({ ...config, modulation: { ...fsk, bt: 2 } }, limits)['modulation.bt']).toBeUndefined();
+    const qpsk = { kind: 'qpsk' as const, rateMode: 4 };
+    expect(draftProblems({ ...config, modulation: { ...qpsk, chipRateKhz: 1000 } }, limits)['modulation.rate_mode']).toBeDefined();
+    expect(draftProblems({ ...config, modulation: { ...qpsk, chipRateKhz: 2000 } }, limits)['modulation.rate_mode']).toBeUndefined();
+  });
 });

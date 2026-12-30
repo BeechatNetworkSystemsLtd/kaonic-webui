@@ -24,6 +24,8 @@ const OFDM_MCS = ['BPSK 1/2, 4x repeat', 'BPSK 1/2, 2x repeat', 'QPSK 1/2, 2x re
 
 const FSK_MODULATION_INDEX = [0.375, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const FSK_BT = [0.5, 1, 1.5, 2];
+/** The only BT 4-FSK works with. */
+const FSK4_BT = 2;
 const CCA_DEFAULT: CcaConfig = { enabled: true, thresholdDbm: -80, listenUs: 0, retries: 96, backoffUs: 500 };
 const FRONTEND_DEFAULT: FrontendConfig = { agcMap: 2, agcTarget: 3, lnaBypass: false };
 export const ADAPTATION_DEFAULT: AdaptationConfig = {
@@ -85,6 +87,10 @@ export function draftProblems(config: RadioConfig, limits: FrequencyLimits): Rec
   if (!(config.channelSpacingHz >= 1 && config.channelSpacingHz <= 6_375_000)) problems.channelSpacingHz = 'Use 0.001 to 6375 kHz.';
   if (config.modulation.kind === 'fsk' && config.modulation.preamble !== undefined && (config.modulation.preamble < 1 || config.modulation.preamble > 1023)) {
     problems['modulation.preamble'] = 'Use 1 to 1023.';
+  }
+  if (config.modulation.kind === 'fsk' && config.modulation.order === 4 && (config.modulation.bt ?? 0.5) !== FSK4_BT) problems['modulation.bt'] = '4-FSK needs BT 2.';
+  if (config.modulation.kind === 'qpsk' && config.modulation.rateMode === 4 && config.modulation.chipRateKhz !== 2000) {
+    problems['modulation.rate_mode'] = 'Rate mode 4 needs 2000 kchip/s.';
   }
   if (config.cca) {
     if (config.cca.thresholdDbm < -127 || config.cca.thresholdDbm > 4) problems['cca.thresholdDbm'] = 'Use −127 to 4 dBm.';
@@ -230,7 +236,7 @@ export function RadioConfigFields({ draft, errors = {}, capabilities = [], runni
               </Select>
             )}
           </Field>
-          <Field label="Rate mode">
+          <Field label="Rate mode" error={errors['modulation.rate_mode'] ?? problems['modulation.rate_mode']}>
             {(control) => (
               <Select {...control} value={modulation.rateMode} onChange={(event) => patch({ modulation: { ...modulation, rateMode: Number(event.target.value) } })}>
                 {[0, 1, 2, 3, 4].map((mode) => (
@@ -256,7 +262,7 @@ export function RadioConfigFields({ draft, errors = {}, capabilities = [], runni
             </Field>
             <Field label="Order">
               {(control) => (
-                <Select {...control} value={modulation.order ?? 2} onChange={(event) => patch({ modulation: { ...modulation, order: Number(event.target.value) === 4 ? 4 : 2 } })}>
+                <Select {...control} value={modulation.order ?? 2} onChange={(event) => patch({ modulation: { ...modulation, ...(Number(event.target.value) === 4 ? { order: 4, bt: FSK4_BT } : { order: 2 }) } })}>
                   <option value={2}>2-FSK</option>
                   <option value={4}>4-FSK</option>
                 </Select>
@@ -273,7 +279,7 @@ export function RadioConfigFields({ draft, errors = {}, capabilities = [], runni
                 </Select>
               )}
             </Field>
-            <Field label="Gaussian BT">
+            <Field label="Gaussian BT" error={errors['modulation.bt'] ?? problems['modulation.bt']}>
               {(control) => (
                 <Select {...control} value={modulation.bt ?? 0.5} onChange={(event) => patch({ modulation: { ...modulation, bt: Number(event.target.value) } })}>
                   {FSK_BT.map((bt) => (

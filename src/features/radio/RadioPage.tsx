@@ -143,6 +143,7 @@ function nodeRows(nodes: SwitchNodes, stage: string): { node: SwitchNode; state:
           : { label: 'Ready', tone: 'ok' },
   );
   set(nodes.olderHubs, { label: 'Older hub', tone: 'warn' });
+  set(nodes.unreached, { label: 'No link', tone: 'danger' });
   set(nodes.refused, { label: 'Refused', tone: 'danger' });
   if (!calledOff) set(nodes.confirmed, { label: 'Confirmed', tone: 'ok' });
   return [...rows.values()].sort((a, b) => (a.node.codename ?? a.node.id).localeCompare(b.node.codename ?? b.node.id));

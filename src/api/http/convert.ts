@@ -465,6 +465,7 @@ const toSwitchNodes = (wire: WireSwitchNodes): SwitchNodes => ({
   missing: wire.missing,
   confirmed: wire.confirmed,
   olderHubs: wire.older_hubs,
+  unreached: wire.unreached ?? [],
 });
 
 const toPendingSwitch = (wire: NonNullable<WireRadioBand['pending_switch']>): PendingSwitch => ({
